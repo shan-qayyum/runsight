@@ -1,0 +1,333 @@
+import { randomBytes } from 'node:crypto';
+import * as vscode from 'vscode';
+import { CaptureCancelled, CaptureError, captureSnapshot } from '../capture/capture';
+import type { DapClient } from '../capture/dap';
+import { diffSnapshots } from '../core/diff';
+import { current, emptyHistory, goTo, previousOfCursor, pushSnapshot, step, toLive } from '../core/history';
+import type { History } from '../core/history';
+import { layoutSnapshot } from '../core/layout';
+import type { Snapshot, ToWebview } from '../core/types';
+import { webviewHtml } from '../webview/html';
+
+export interface HistorySummary {
+  sessionId: string;
+  count: number;
+  cursor: number;
+  ended: boolean;
+}
+
+export interface RunsightApi {
+  histories(): HistorySummary[];
+  /** History of the session the panel is showing, or null. */
+  history(): History | null;
+  lastSnapshot(): Snapshot | null;
+  panelVisible(): boolean;
+  /** Resolves when no capture is in flight. */
+  idle(): Promise<void>;
+}
+
+const MIN_OBJECTS = 10;
+const MAX_OBJECTS = 500;
+
+function isRecord(x: unknown): x is Record<string, unknown> {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+export class Controller implements vscode.Disposable {
+  private readonly histories = new Map<string, History>();
+  private readonly seqs = new Map<string, number>();
+  private readonly ended = new Set<string>();
+  private readonly opened = new Set<string>();
+  private readonly inflight = new Map<string, { cancelled: boolean }>();
+  private readonly running = new Set<Promise<void>>();
+  private readonly disposables: vscode.Disposable[] = [];
+  private readonly output = vscode.window.createOutputChannel('Runsight');
+
+  private panel: vscode.WebviewPanel | undefined;
+  private ready = false;
+  private activeId: string | null = null;
+  private last: Snapshot | null = null;
+  private latest: ToWebview = {
+    type: 'status',
+    state: 'no-session',
+    message: 'Start debugging and pause the program to see it here.',
+  };
+
+  constructor(private readonly extensionUri: vscode.Uri) {
+    this.disposables.push(
+      this.output,
+      vscode.debug.registerDebugAdapterTrackerFactory('*', {
+        createDebugAdapterTracker: (session) => this.tracker(session),
+      }),
+      vscode.debug.onDidStartDebugSession(() => this.onStart()),
+      vscode.debug.onDidTerminateDebugSession((s) => this.onEnd(s)),
+      vscode.commands.registerCommand('runsight.open', () => this.safe(() => this.openPanel(false))),
+      vscode.commands.registerCommand('runsight.back', () => this.safe(() => this.move((h) => step(h, -1)))),
+      vscode.commands.registerCommand('runsight.forward', () => this.safe(() => this.move((h) => step(h, 1)))),
+      vscode.commands.registerCommand('runsight.live', () => this.safe(() => this.move(toLive))),
+    );
+  }
+
+  api(): RunsightApi {
+    return {
+      histories: () =>
+        [...this.histories].map(([sessionId, h]) => ({
+          sessionId,
+          count: h.items.length,
+          cursor: h.cursor,
+          ended: this.ended.has(sessionId),
+        })),
+      history: () => (this.activeId ? (this.histories.get(this.activeId) ?? null) : null),
+      lastSnapshot: () => this.last,
+      panelVisible: () => this.panel !== undefined && this.panel.visible,
+      idle: async () => {
+        while (this.running.size > 0) await Promise.allSettled([...this.running]);
+      },
+    };
+  }
+
+  dispose(): void {
+    for (const c of this.inflight.values()) c.cancelled = true;
+    this.panel?.dispose();
+    for (const d of this.disposables) d.dispose();
+  }
+
+  // ---- debug session events -------------------------------------------------
+
+  private tracker(session: vscode.DebugSession): vscode.DebugAdapterTracker {
+    return {
+      onDidSendMessage: (m: unknown) => {
+        try {
+          if (!isRecord(m) || m['type'] !== 'event') return;
+          if (m['event'] === 'stopped') {
+            const body = m['body'];
+            const tid = isRecord(body) ? body['threadId'] : undefined;
+            this.onStopped(session, typeof tid === 'number' ? tid : 1);
+          } else if (m['event'] === 'continued') {
+            this.cancel(session.id);
+            this.setStatus('running', 'Your program is running. Pause or hit a breakpoint to see it.');
+          }
+        } catch (e) {
+          this.log(e);
+        }
+      },
+    };
+  }
+
+  private onStart(): void {
+    try {
+      // A new session replaces the browsable history of sessions that already ended.
+      for (const id of this.ended) {
+        this.histories.delete(id);
+        this.seqs.delete(id);
+        this.opened.delete(id);
+      }
+      if (this.ended.size > 0) this.last = null;
+      this.ended.clear();
+      if (this.activeId !== null && !this.histories.has(this.activeId)) {
+        this.activeId = null;
+        this.setStatus('no-session', 'Pause the debugger to see your program.');
+      }
+    } catch (e) {
+      this.log(e);
+    }
+  }
+
+  private onEnd(session: vscode.DebugSession): void {
+    try {
+      this.cancel(session.id);
+      if (this.histories.has(session.id)) this.ended.add(session.id);
+      if (this.activeId === session.id) {
+        this.setStatus('ended', 'The program has finished. Use Back to look at earlier steps.');
+      }
+    } catch (e) {
+      this.log(e);
+    }
+  }
+
+  private cancel(sessionId: string): void {
+    const c = this.inflight.get(sessionId);
+    if (c) c.cancelled = true;
+  }
+
+  // ---- capture --------------------------------------------------------------
+
+  private onStopped(session: vscode.DebugSession, threadId: number): void {
+    this.cancel(session.id);
+    const signal = { cancelled: false };
+    this.inflight.set(session.id, signal);
+    this.activeId = session.id;
+    this.setStatus('capturing', 'Reading your program…');
+
+    const job: Promise<void> = this.capture(session, threadId, signal)
+      .catch((e: unknown) => this.log(e))
+      .finally(() => {
+        this.running.delete(job);
+        if (this.inflight.get(session.id) === signal) this.inflight.delete(session.id);
+      });
+    this.running.add(job);
+  }
+
+  private async capture(
+    session: vscode.DebugSession,
+    threadId: number,
+    signal: { cancelled: boolean },
+  ): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration('runsight');
+    const probe = cfg.get<boolean>('identityProbe', true);
+    const rawMax = cfg.get<number>('maxObjects', 150);
+    const maxObjects = Math.min(
+      MAX_OBJECTS,
+      Math.max(MIN_OBJECTS, Number.isFinite(rawMax) ? Math.floor(rawMax) : 150),
+    );
+    const seq = this.seqs.get(session.id) ?? 0;
+    const client: DapClient = { request: (cmd, args) => session.customRequest(cmd, args) as Promise<unknown> };
+    let snapshot: Snapshot;
+    try {
+      snapshot = await captureSnapshot(client, {
+        sessionType: session.type,
+        threadId,
+        seq,
+        now: () => Date.now(),
+        identityProbe: probe,
+        limits: { maxObjects },
+        signal,
+      });
+    } catch (e) {
+      if (e instanceof CaptureCancelled || signal.cancelled) return;
+      if (e instanceof CaptureError) {
+        this.log(e);
+        this.setStatus('error', 'Runsight could not read the program at this pause. Step again to retry.');
+        return;
+      }
+      throw e;
+    }
+    if (signal.cancelled) return;
+    this.seqs.set(session.id, seq + 1);
+    const hist = pushSnapshot(this.histories.get(session.id) ?? emptyHistory(), snapshot);
+    this.histories.set(session.id, hist);
+    this.last = snapshot;
+    this.activeId = session.id;
+    if (!this.opened.has(session.id)) {
+      this.opened.add(session.id);
+      if (cfg.get<boolean>('openOnPause', true)) this.openPanel(true);
+    }
+    this.postShow();
+  }
+
+  // ---- history cursor -------------------------------------------------------
+
+  private move(fn: (h: History) => History): void {
+    if (this.activeId === null) return;
+    const h = this.histories.get(this.activeId);
+    if (!h || h.items.length === 0) return;
+    this.histories.set(this.activeId, fn(h));
+    this.postShow();
+  }
+
+  private postShow(): void {
+    if (this.activeId === null) return;
+    const h = this.histories.get(this.activeId);
+    const snap = h ? current(h) : null;
+    if (!h || !snap) return;
+    this.send({
+      type: 'show',
+      snapshot: snap,
+      diff: diffSnapshots(previousOfCursor(h), snap),
+      layout: layoutSnapshot(snap),
+      index: h.cursor,
+      total: h.items.length,
+    });
+  }
+
+  private setStatus(state: 'no-session' | 'running' | 'capturing' | 'ended' | 'error', message: string): void {
+    this.send({ type: 'status', state, message });
+  }
+
+  // ---- panel ----------------------------------------------------------------
+
+  private send(msg: ToWebview): void {
+    this.latest = msg;
+    if (this.panel && this.ready) {
+      void this.panel.webview.postMessage(msg).then(undefined, (e: unknown) => this.log(e));
+    }
+  }
+
+  private openPanel(preserveFocus: boolean): void {
+    if (this.panel) {
+      this.panel.reveal(vscode.ViewColumn.Beside, preserveFocus);
+      return;
+    }
+    const dist = vscode.Uri.joinPath(this.extensionUri, 'dist');
+    const panel = vscode.window.createWebviewPanel(
+      'runsight.picture',
+      'Runsight',
+      { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+      { enableScripts: true, retainContextWhenHidden: true, localResourceRoots: [dist] },
+    );
+    this.panel = panel;
+    this.ready = false;
+    const nonce = randomBytes(16).toString('hex');
+    panel.webview.html = webviewHtml({
+      scriptUri: panel.webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.js')).toString(),
+      cspSource: panel.webview.cspSource,
+      nonce,
+    });
+    panel.webview.onDidReceiveMessage((m: unknown) => this.safe(() => this.onWebviewMessage(m)));
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.ready = false;
+    });
+  }
+
+  private onWebviewMessage(m: unknown): void {
+    if (!isRecord(m)) return;
+    switch (m['type']) {
+      case 'ready':
+        this.ready = true;
+        this.send(this.latest);
+        return;
+      case 'goto': {
+        const i = m['index'];
+        if (typeof i === 'number' && Number.isFinite(i)) this.move((h) => goTo(h, i));
+        return;
+      }
+      case 'reveal': {
+        const fi = m['frameIndex'];
+        if (typeof fi === 'number') void this.reveal(fi).catch((e: unknown) => this.log(e));
+        return;
+      }
+    }
+  }
+
+  private async reveal(frameIndex: number): Promise<void> {
+    if (!Number.isInteger(frameIndex) || this.activeId === null) return;
+    const h = this.histories.get(this.activeId);
+    const snap = h ? current(h) : null;
+    const frame = snap?.frames[frameIndex];
+    if (!frame || !frame.sourcePath) return;
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(frame.sourcePath));
+    const line = Math.max(0, Math.floor(frame.line) - 1);
+    const pos = new vscode.Position(line, 0);
+    await vscode.window.showTextDocument(doc, {
+      viewColumn: vscode.ViewColumn.One,
+      selection: new vscode.Range(pos, pos),
+      preserveFocus: false,
+    });
+  }
+
+  // ---- helpers --------------------------------------------------------------
+
+  private safe(fn: () => void): void {
+    try {
+      fn();
+    } catch (e) {
+      this.log(e);
+    }
+  }
+
+  private log(e: unknown): void {
+    const text = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    this.output.appendLine(text);
+  }
+}

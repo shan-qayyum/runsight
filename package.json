@@ -70,8 +70,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:integration": "node esbuild.mjs --tests && vscode-test",
-    "check": "npm run typecheck && npm run test && npm run build",
-    "package": "vsce package --no-dependencies --skip-license --allow-missing-repository"
+    "check": "npm run typecheck && npm run test && npm run build && node scripts/check-package.mjs",
+    "package": "node scripts/check-package.mjs && vsce package --no-dependencies --skip-license --allow-missing-repository"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
