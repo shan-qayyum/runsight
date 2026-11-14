@@ -1,0 +1,59 @@
+import type { Scope, StackFrame, Variable } from './dap';
+
+const NON_USER_PATH_PARTS = [
+  'node:internal',
+  'node_internals',
+  '<node_internals>',
+  'site-packages',
+  'dist-packages',
+  '\\lib\\python',
+  '/lib/python',
+];
+
+export function isUserFrame(f: StackFrame): boolean {
+  if (f.presentationHint === 'label' || f.presentationHint === 'subtle') return false;
+  const source = f.source;
+  if (!source) return typeof f.name === 'string' && f.name.length > 0;
+  if (source.presentationHint === 'deemphasize') return false;
+  const path = (source.path ?? '').toLowerCase();
+  return !NON_USER_PATH_PARTS.some((part) => path.includes(part));
+}
+
+const NEVER_SCOPE = /^(global|globals|script|module)\b/i;
+
+export function pickLocalScopes(scopes: Scope[]): Scope[] {
+  return scopes.filter((s) => {
+    if (s.expensive === true) return false;
+    if (NEVER_SCOPE.test(s.name)) return false;
+    return s.presentationHint === 'locals' || /^(local|block)/i.test(s.name);
+  });
+}
+
+const HIDDEN_NAMES = new Set([
+  'special variables',
+  'function variables',
+  'class variables',
+  'protected variables',
+  '[[Prototype]]',
+  '__proto__',
+  '[[Scopes]]',
+  '[[FunctionLocation]]',
+  '[[Entries]]',
+]);
+
+const HIDDEN_TYPES = new Set([
+  'function',
+  'module',
+  'type',
+  'builtin_function_or_method',
+  'method',
+  'Function',
+]);
+
+export function isHiddenVariable(v: Variable): boolean {
+  if (HIDDEN_NAMES.has(v.name)) return true;
+  // debugpy pseudo-rows: the list length row and "(return) fn" values of finished calls.
+  if (v.name === 'len()' || v.name.startsWith('(return) ')) return true;
+  if (v.name.length >= 4 && v.name.startsWith('__') && v.name.endsWith('__')) return true;
+  return v.type !== undefined && HIDDEN_TYPES.has(v.type);
+}

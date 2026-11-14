@@ -1,0 +1,806 @@
+[
+ {
+  "seq": 0,
+  "at": 1763000000000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 1,
+    "locals": []
+   }
+  ],
+  "objects": {},
+  "stats": {
+   "ms": 521,
+   "requests": 3,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 1,
+  "at": 1763000001000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 7,
+    "locals": []
+   }
+  ],
+  "objects": {},
+  "stats": {
+   "ms": 220,
+   "requests": 3,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 2,
+  "at": 1763000002000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 14,
+    "locals": []
+   }
+  ],
+  "objects": {},
+  "stats": {
+   "ms": 80,
+   "requests": 3,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 3,
+  "at": 1763000003000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 20,
+    "locals": []
+   }
+  ],
+  "objects": {},
+  "stats": {
+   "ms": 128,
+   "requests": 3,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 4,
+  "at": 1763000004000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 21,
+    "locals": [
+     {
+      "name": "items",
+      "to": "id:2666510426112"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:2666510426112": {
+    "key": "id:2666510426112",
+    "type": "list",
+    "summary": "[3, 1, 2]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "3",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     },
+     {
+      "name": "2",
+      "value": "2",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 268,
+   "requests": 5,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 5,
+  "at": 1763000005000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 22,
+    "locals": [
+     {
+      "name": "items",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "scores",
+      "to": "id:2666510400960"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:2666510426112": {
+    "key": "id:2666510426112",
+    "type": "list",
+    "summary": "[3, 1, 2]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "3",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     },
+     {
+      "name": "2",
+      "value": "2",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510400960": {
+    "key": "id:2666510400960",
+    "type": "dict",
+    "summary": "{'ana': 90, 'bo': 72}",
+    "fields": [
+     {
+      "name": "'ana'",
+      "value": "90",
+      "type": "int"
+     },
+     {
+      "name": "'bo'",
+      "value": "72",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 321,
+   "requests": 7,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 6,
+  "at": 1763000006000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "<module>",
+    "line": 23,
+    "locals": [
+     {
+      "name": "alias",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "items",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "scores",
+      "to": "id:2666510400960"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:2666510426112": {
+    "key": "id:2666510426112",
+    "type": "list",
+    "summary": "[3, 1, 2]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "3",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     },
+     {
+      "name": "2",
+      "value": "2",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510400960": {
+    "key": "id:2666510400960",
+    "type": "dict",
+    "summary": "{'ana': 90, 'bo': 72}",
+    "fields": [
+     {
+      "name": "'ana'",
+      "value": "90",
+      "type": "int"
+     },
+     {
+      "name": "'bo'",
+      "value": "72",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 217,
+   "requests": 8,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 7,
+  "at": 1763000007000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "total",
+    "line": 17,
+    "locals": [
+     {
+      "name": "node",
+      "to": "id:2666501471504"
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "name": "<module>",
+    "line": 26,
+    "locals": [
+     {
+      "name": "alias",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "head",
+      "to": "id:2666501471504"
+     },
+     {
+      "name": "items",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "scores",
+      "to": "id:2666510400960"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:2666501471504": {
+    "key": "id:2666501471504",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD7DF7D10>",
+    "fields": [
+     {
+      "name": "next",
+      "to": "id:2666501471648"
+     },
+     {
+      "name": "value",
+      "value": "3",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666501471648": {
+    "key": "id:2666501471648",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD7DF7DA0>",
+    "fields": [
+     {
+      "name": "next",
+      "to": "id:2666464388800"
+     },
+     {
+      "name": "value",
+      "value": "1",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666464388800": {
+    "key": "id:2666464388800",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD5A9A6C0>",
+    "fields": [
+     {
+      "name": "next",
+      "value": "None",
+      "type": "NoneType"
+     },
+     {
+      "name": "value",
+      "value": "2",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510426112": {
+    "key": "id:2666510426112",
+    "type": "list",
+    "summary": "[3, 1, 2, 5]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "3",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     },
+     {
+      "name": "2",
+      "value": "2",
+      "type": "int"
+     },
+     {
+      "name": "3",
+      "value": "5",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510400960": {
+    "key": "id:2666510400960",
+    "type": "dict",
+    "summary": "{'ana': 90, 'bo': 72, 'cy': 64}",
+    "fields": [
+     {
+      "name": "'ana'",
+      "value": "90",
+      "type": "int"
+     },
+     {
+      "name": "'bo'",
+      "value": "72",
+      "type": "int"
+     },
+     {
+      "name": "'cy'",
+      "value": "64",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 480,
+   "requests": 17,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 8,
+  "at": 1763000008000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "total",
+    "line": 17,
+    "locals": [
+     {
+      "name": "node",
+      "to": "id:2666501471648"
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "name": "total",
+    "line": 17,
+    "locals": [
+     {
+      "name": "node",
+      "to": "id:2666501471504"
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "name": "<module>",
+    "line": 26,
+    "locals": [
+     {
+      "name": "alias",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "head",
+      "to": "id:2666501471504"
+     },
+     {
+      "name": "items",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "scores",
+      "to": "id:2666510400960"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:2666501471648": {
+    "key": "id:2666501471648",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD7DF7DA0>",
+    "fields": [
+     {
+      "name": "next",
+      "to": "id:2666464388800"
+     },
+     {
+      "name": "value",
+      "value": "1",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666464388800": {
+    "key": "id:2666464388800",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD5A9A6C0>",
+    "fields": [
+     {
+      "name": "next",
+      "value": "None",
+      "type": "NoneType"
+     },
+     {
+      "name": "value",
+      "value": "2",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666501471504": {
+    "key": "id:2666501471504",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD7DF7D10>",
+    "fields": [
+     {
+      "name": "next",
+      "to": "id:2666501471648"
+     },
+     {
+      "name": "value",
+      "value": "3",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510426112": {
+    "key": "id:2666510426112",
+    "type": "list",
+    "summary": "[3, 1, 2, 5]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "3",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     },
+     {
+      "name": "2",
+      "value": "2",
+      "type": "int"
+     },
+     {
+      "name": "3",
+      "value": "5",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510400960": {
+    "key": "id:2666510400960",
+    "type": "dict",
+    "summary": "{'ana': 90, 'bo': 72, 'cy': 64}",
+    "fields": [
+     {
+      "name": "'ana'",
+      "value": "90",
+      "type": "int"
+     },
+     {
+      "name": "'bo'",
+      "value": "72",
+      "type": "int"
+     },
+     {
+      "name": "'cy'",
+      "value": "64",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 217,
+   "requests": 20,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ },
+ {
+  "seq": 9,
+  "at": 1763000009000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "total",
+    "line": 17,
+    "locals": [
+     {
+      "name": "node",
+      "to": "id:2666464388800"
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "name": "total",
+    "line": 17,
+    "locals": [
+     {
+      "name": "node",
+      "to": "id:2666501471648"
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "name": "total",
+    "line": 17,
+    "locals": [
+     {
+      "name": "node",
+      "to": "id:2666501471504"
+     }
+    ]
+   },
+   {
+    "index": 3,
+    "name": "<module>",
+    "line": 26,
+    "locals": [
+     {
+      "name": "alias",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "head",
+      "to": "id:2666501471504"
+     },
+     {
+      "name": "items",
+      "to": "id:2666510426112"
+     },
+     {
+      "name": "scores",
+      "to": "id:2666510400960"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:2666464388800": {
+    "key": "id:2666464388800",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD5A9A6C0>",
+    "fields": [
+     {
+      "name": "next",
+      "value": "None",
+      "type": "NoneType"
+     },
+     {
+      "name": "value",
+      "value": "2",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666501471648": {
+    "key": "id:2666501471648",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD7DF7DA0>",
+    "fields": [
+     {
+      "name": "next",
+      "to": "id:2666464388800"
+     },
+     {
+      "name": "value",
+      "value": "1",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666501471504": {
+    "key": "id:2666501471504",
+    "type": "Node",
+    "summary": "<__main__.Node object at 0x0000026CD7DF7D10>",
+    "fields": [
+     {
+      "name": "next",
+      "to": "id:2666501471648"
+     },
+     {
+      "name": "value",
+      "value": "3",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510426112": {
+    "key": "id:2666510426112",
+    "type": "list",
+    "summary": "[3, 1, 2, 5]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "3",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     },
+     {
+      "name": "2",
+      "value": "2",
+      "type": "int"
+     },
+     {
+      "name": "3",
+      "value": "5",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:2666510400960": {
+    "key": "id:2666510400960",
+    "type": "dict",
+    "summary": "{'ana': 90, 'bo': 72, 'cy': 64}",
+    "fields": [
+     {
+      "name": "'ana'",
+      "value": "90",
+      "type": "int"
+     },
+     {
+      "name": "'bo'",
+      "value": "72",
+      "type": "int"
+     },
+     {
+      "name": "'cy'",
+      "value": "64",
+      "type": "int"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 209,
+   "requests": 23,
+   "truncated": false,
+   "probes": 0,
+   "probeHits": 0
+  }
+ }
+]

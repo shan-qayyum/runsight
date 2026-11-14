@@ -1,0 +1,87 @@
+{
+  "name": "runsight",
+  "displayName": "Runsight",
+  "description": "See your program run: while you debug, Runsight draws your call stack and objects beside the code and animates what each step changes.",
+  "version": "0.1.0",
+  "publisher": "runsight-local",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.140.0"
+  },
+  "categories": [
+    "Debuggers",
+    "Education",
+    "Visualization"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onDebug",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "runsight.open",
+        "title": "Open Picture",
+        "category": "Runsight"
+      },
+      {
+        "command": "runsight.back",
+        "title": "Previous Step in Picture",
+        "category": "Runsight"
+      },
+      {
+        "command": "runsight.forward",
+        "title": "Next Step in Picture",
+        "category": "Runsight"
+      },
+      {
+        "command": "runsight.live",
+        "title": "Jump to Live Step",
+        "category": "Runsight"
+      }
+    ],
+    "configuration": {
+      "title": "Runsight",
+      "properties": {
+        "runsight.openOnPause": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open the picture beside the editor the first time the debugger pauses in a session."
+        },
+        "runsight.identityProbe": {
+          "type": "boolean",
+          "default": true,
+          "description": "Ask the debugged program which values are the same object, so boxes can follow an object from step to step. In JavaScript this keeps a WeakMap on globalThis inside your program while debugging."
+        },
+        "runsight.maxObjects": {
+          "type": "number",
+          "default": 150,
+          "minimum": 10,
+          "maximum": 500,
+          "description": "Most objects to draw per pause. Larger programs are cut off with a notice."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:integration": "node esbuild.mjs --tests && vscode-test",
+    "check": "npm run typecheck && npm run test && npm run build",
+    "package": "vsce package --no-dependencies --skip-license --allow-missing-repository"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.0.0",
+    "@types/vscode": "1.140.0",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.0"
+  }
+}

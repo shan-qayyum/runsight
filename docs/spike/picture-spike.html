@@ -1,0 +1,187 @@
+<title>Watch Python Run</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: code on the left with the current line lit, the live object picture on the right; stacks on phones. */
+:root {
+  --bg: #f4f6f9; --panel: #ffffff; --ink: #1d2433; --dim: #667085; --line: #dfe3ea;
+  --frame: #e8eefb; --frame-edge: #3d6fd8; --obj: #ffffff; --obj-edge: #b7c0cf;
+  --arrow: #3d6fd8; --new: #2e8a4d; --changed: #f2c66d; --alias: #8a4fd8; --cur: #fff3cc;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12151b; --panel: #181c24; --ink: #dde2ec; --dim: #8b94a6; --line: #2a303b;
+  --frame: #1c2a42; --frame-edge: #6b9bf2; --obj: #20252e; --obj-edge: #4a5262;
+  --arrow: #7aa6f8; --new: #7fcf8e; --changed: #8a6a22; --alias: #c3a0f7; --cur: #3a3420; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #12151b; --panel: #181c24; --ink: #dde2ec; --dim: #8b94a6; --line: #2a303b;
+  --frame: #1c2a42; --frame-edge: #6b9bf2; --obj: #20252e; --obj-edge: #4a5262;
+  --arrow: #7aa6f8; --new: #7fcf8e; --changed: #8a6a22; --alias: #c3a0f7; --cur: #3a3420; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.5 var(--sans);
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px; }
+.wrap { max-width: 1240px; margin: 0 auto; display: grid; gap: 16px; }
+h1 { font-size: 22px; font-weight: 600; margin: 0; text-wrap: balance; }
+.lede { margin: 4px 0 0; color: var(--dim); max-width: 70ch; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+button { font: 500 13px var(--sans); color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button:hover { border-color: var(--frame-edge); }
+button:focus-visible { outline: 2px solid var(--frame-edge); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+.where { font-variant-numeric: tabular-nums; color: var(--dim); }
+.where b { color: var(--ink); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; color: var(--dim); font-size: 12px; }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--c); }
+.panes { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 760px) { .panes { grid-template-columns: minmax(0, 1fr); } }
+.code { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 0; overflow-x: auto; font: 12.5px/1.55 var(--mono); }
+.ln { display: flex; gap: 12px; padding: 0 12px; white-space: pre; }
+.ln i { font-style: normal; color: var(--dim); width: 2ch; text-align: right; flex: none; font-variant-numeric: tabular-nums; }
+.ln.cur { background: var(--cur); }
+.ln.cur i { color: var(--ink); font-weight: 600; }
+.stagewrap { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: auto; }
+#stage { position: relative; width: 760px; height: 600px; font: 12.5px/1.4 var(--mono); }
+#wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.wire { fill: none; stroke: var(--arrow); stroke-width: 1.6; opacity: .9; }
+.box { position: absolute; left: 0; top: 0; width: 170px; border-radius: 8px; padding: 6px 9px; transition: transform .45s cubic-bezier(.2,.8,.2,1), opacity .35s; }
+.frame { background: var(--frame); border: 1px solid var(--frame-edge); }
+.frame.top { box-shadow: 0 0 0 2px var(--frame-edge); }
+.obj { background: var(--obj); border: 1px solid var(--obj-edge); }
+.title { font: 600 11px var(--sans); color: var(--dim); margin-bottom: 3px; display: flex; gap: 6px; flex-wrap: wrap; }
+.row { display: flex; justify-content: space-between; gap: 12px; }
+.k { color: var(--dim); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--arrow); align-self: center; flex: none; }
+.entering { opacity: 0; }
+.flash { animation: flash 1.2s ease; }
+@keyframes flash { 0% { background: var(--changed); } 100% { background: var(--obj); } }
+.tag-new { color: var(--new); }
+.tag-alias { color: var(--alias); }
+.note { color: var(--dim); font-size: 12px; max-width: 80ch; margin: 0; }
+@media (prefers-reduced-motion: reduce) { .box { transition: none; } .flash { animation: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Watch Python Run</h1>
+    <p class="lede">A prototype. Each step below was captured from a real VS Code debug session of this program. The picture shows the call stack on the left of the canvas and the objects it points at on the right, kept as the same box from step to step so you can see things being created, shared and changed.</p>
+  </header>
+  <div class="bar">
+    <button id="prev" type="button">◀ Back</button>
+    <button id="next" type="button">Step ▶</button>
+    <span class="where" id="where"></span>
+  </div>
+  <div class="legend">
+    <span style="--c: var(--frame-edge)">function call (frame)</span>
+    <span style="--c: var(--new)">new object</span>
+    <span style="--c: var(--changed)">just changed</span>
+    <span style="--c: var(--alias)">one object, several names</span>
+  </div>
+  <div class="panes">
+    <div class="code" id="code" aria-label="Program source"></div>
+    <div class="stagewrap"><div id="stage"><svg id="wires" aria-hidden="true"></svg></div></div>
+  </div>
+  <p class="note">Keyboard: ← and → step. Captured with a throwaway extension on 14 Nov 2026; capture took 80–521 ms per pause.</p>
+</div>
+
+<script>
+const DATA = __DATA__;
+const SRC = __SRC__;
+const snaps = DATA.py.snapshots.filter((s) => !s.error);
+const stage = document.getElementById('stage');
+const wires = document.getElementById('wires');
+const els = new Map();
+const prevSig = new Map();
+let i = 0;
+
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmt = (v) => { const s = String(v ?? ''); return esc(s.length > 16 ? s.slice(0, 15) + '…' : s); };
+const hidden = (n) => n.startsWith('(return)');
+
+document.getElementById('code').innerHTML = SRC.split('\n').map((l, n) => `<div class="ln" data-n="${n + 1}"><i>${n + 1}</i><span>${esc(l) || ' '}</span></div>`).join('');
+
+function layout(s) {
+  const pos = new Map();
+  const frames = s.frames.slice().reverse();
+  frames.forEach((f, d) => pos.set(`frame:${d}`, { x: 16, y: 16 + (frames.length - 1 - d) * 112 }));
+  const depth = new Map(); const order = [];
+  const visit = (key, d) => {
+    if (!s.objects[key] || depth.has(key)) return;
+    depth.set(key, d); order.push(key);
+    for (const f of s.objects[key].fields) if (f.to) visit(f.to, d + 1);
+  };
+  for (const f of s.frames) for (const l of f.locals) if (l.to && !hidden(l.name)) visit(l.to, 0);
+  let y = 16;
+  for (const key of order) { pos.set(key, { x: 290 + Math.min(depth.get(key), 1) * 40, y }); y += 26 + 20 * Math.max(1, s.objects[key].fields.length) + 14; }
+  return pos;
+}
+
+function box(id, cls) {
+  let el = els.get(id), fresh = false;
+  if (!el) { el = document.createElement('div'); el.className = `box ${cls} entering`; stage.appendChild(el); els.set(id, el); fresh = true; requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('entering'))); }
+  return { el, fresh };
+}
+
+function render() {
+  const s = snaps[i];
+  const top = s.frames[0];
+  document.getElementById('where').innerHTML = `Step <b>${i + 1}</b> of ${snaps.length} · line <b>${top.line}</b> in <b>${esc(top.name)}</b>`;
+  document.getElementById('prev').disabled = i === 0;
+  document.getElementById('next').disabled = i === snaps.length - 1;
+  for (const ln of document.querySelectorAll('.ln')) ln.classList.toggle('cur', Number(ln.dataset.n) === top.line);
+  const pos = layout(s);
+  const alive = new Set();
+  const names = new Map();
+  for (const f of s.frames) for (const l of f.locals) if (l.to && !hidden(l.name)) names.set(l.to, (names.get(l.to) || 0) + 1);
+  const frames = s.frames.slice().reverse();
+  frames.forEach((f, d) => {
+    const id = `frame:${d}`; alive.add(id);
+    const { el } = box(id, 'frame');
+    el.classList.toggle('top', d === frames.length - 1);
+    const rows = f.locals.filter((l) => !hidden(l.name));
+    el.innerHTML = `<div class="title">${esc(f.name)}</div>` + (rows.length ? rows.map((l) =>
+      `<div class="row"><span class="k">${esc(l.name)}</span>${l.to ? `<span class="dot" data-to="${esc(l.to)}"></span>` : `<span>${fmt(l.value)}</span>`}</div>`).join('') : '<div class="k">no variables yet</div>');
+    const p = pos.get(id); el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  });
+  for (const [key, o] of Object.entries(s.objects)) {
+    if (!pos.has(key)) continue; alive.add(key);
+    const { el, fresh } = box(key, 'obj');
+    const sig = JSON.stringify(o.fields.map((f) => [f.name, f.value ?? f.to]));
+    const changed = prevSig.has(key) && prevSig.get(key) !== sig;
+    prevSig.set(key, sig);
+    const isNew = i > 0 && !(key in snaps[i - 1].objects);
+    const tags = (isNew ? '<span class="tag-new">new</span>' : '') + ((names.get(key) || 0) > 1 ? `<span class="tag-alias">${names.get(key)} names</span>` : '');
+    el.innerHTML = `<div class="title">${esc(o.type)} ${tags}</div>` + o.fields.map((f) =>
+      `<div class="row"><span class="k">${esc(f.name)}</span>${f.to ? `<span class="dot" data-to="${esc(f.to)}"></span>` : `<span>${fmt(f.value)}</span>`}</div>`).join('');
+    if (changed) { el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); }
+    const p = pos.get(key); el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  }
+  for (const [id, el] of els) if (!alive.has(id)) { els.delete(id); prevSig.delete(id); el.remove(); }
+  drawWires();
+  setTimeout(drawWires, 480);
+}
+
+function drawWires() {
+  const sr = stage.getBoundingClientRect();
+  let out = '<defs><marker id="h" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="var(--arrow)" style="fill: var(--arrow)"/></marker></defs>';
+  for (const dot of stage.querySelectorAll('.dot')) {
+    const target = els.get(dot.dataset.to); if (!target) continue;
+    const a = dot.getBoundingClientRect(), b = target.getBoundingClientRect();
+    const x1 = a.left + 4 - sr.left, y1 = a.top + 4 - sr.top;
+    const backwards = b.left < a.left;
+    const x2 = backwards ? b.right - sr.left : b.left - sr.left, y2 = b.top + 12 - sr.top;
+    const bend = backwards ? Math.max(40, Math.abs(y2 - y1) / 2) : (x2 - x1) / 2;
+    const c1 = backwards ? x1 + bend : x1 + bend, c2 = backwards ? x2 + bend : x2 - bend;
+    out += `<path class="wire" marker-end="url(#h)" d="M${x1},${y1} C${c1},${y1} ${c2},${y2} ${x2},${y2}"/>`;
+  }
+  wires.innerHTML = out;
+}
+
+document.getElementById('next').onclick = () => { if (i < snaps.length - 1) { i += 1; render(); } };
+document.getElementById('prev').onclick = () => { if (i > 0) { i -= 1; render(); } };
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowRight') document.getElementById('next').click();
+  if (e.key === 'ArrowLeft') document.getElementById('prev').click();
+});
+i = snaps.length - 1;
+render();
+</script>
