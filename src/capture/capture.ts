@@ -4,11 +4,16 @@ import {
   parseEvaluateResult,
   parseScopes,
   parseStackFrames,
+  parseTotalFrames,
   parseVariables,
 } from './dap';
 import type { DapClient, StackFrame, Variable } from './dap';
-import { isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
+import { isGlobalThis, isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
 import { identityExpression, parseIdentity } from './probes';
+
+/** Outer-frame search: window size and the most extra stackTrace requests it may make. */
+const OUTER_WINDOW = 20;
+const MAX_OUTER_REQUESTS = 3;
 
 export class CaptureError extends Error {
   constructor(message: string) {
@@ -86,17 +91,58 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
   };
 
   // --- stack ---
-  let rawFrames: StackFrame[] | null;
+  let firstBody: unknown;
   try {
-    rawFrames = parseStackFrames(
-      await call('stackTrace', { threadId: opts.threadId, startFrame: 0, levels: lim.maxFrames * 3 }),
-    );
+    firstBody = await call('stackTrace', { threadId: opts.threadId, startFrame: 0, levels: lim.maxFrames * 3 });
   } catch (e) {
     if (e instanceof CaptureCancelled) throw e;
     throw new CaptureError(`stackTrace failed: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (rawFrames === null) throw new CaptureError('stackTrace returned no usable stackFrames');
-  const userFrames = rawFrames.filter(isUserFrame).slice(0, lim.maxFrames);
+  const firstFrames = parseStackFrames(firstBody);
+  if (firstFrames === null) throw new CaptureError('stackTrace returned no usable stackFrames');
+  const total = parseTotalFrames(firstBody);
+
+  // The outermost frames hold the program's data. When the adapter says there are more frames than it returned,
+  // walk backwards from the end in windows (a Node stack ends in ~7 loader frames) until enough user frames are found.
+  const windows: StackFrame[][] = [];
+  if (total !== null && total > firstFrames.length) {
+    let end = total;
+    let found = 0;
+    for (let i = 0; i < MAX_OUTER_REQUESTS && end > firstFrames.length && found < lim.keepOuterFrames; i++) {
+      const start = Math.max(firstFrames.length, end - OUTER_WINDOW);
+      const got = parseStackFrames(await safe('stackTrace', { threadId: opts.threadId, startFrame: start, levels: end - start })) ?? [];
+      end = start;
+      windows.unshift(got);
+      found += got.filter(isUserFrame).length;
+    }
+  }
+  const firstIds = new Set(firstFrames.map((f) => f.id));
+  const seenIds = new Set<number>();
+  const allFrames: StackFrame[] = [];
+  for (const f of [...firstFrames, ...windows.flat()]) {
+    if (seenIds.has(f.id)) continue;
+    seenIds.add(f.id);
+    allFrames.push(f);
+  }
+  // Frames the adapter counts but we never saw (the unfetched middle) cannot be classified; they are counted as hidden.
+  const unfetched = total !== null ? Math.max(0, total - allFrames.length) : 0;
+
+  const userAll = allFrames.filter(isUserFrame);
+  const outerN = Math.min(lim.keepOuterFrames, Math.max(0, lim.maxFrames - 1));
+  const innerN = lim.maxFrames - outerN;
+  let userFrames: StackFrame[] = userAll;
+  let hiddenFrames: Snapshot['hiddenFrames'];
+  if (userAll.length > lim.maxFrames) {
+    const middle = userAll.slice(innerN, userAll.length - outerN);
+    userFrames = [...userAll.slice(0, innerN), ...(outerN > 0 ? userAll.slice(userAll.length - outerN) : [])];
+    const names: string[] = [];
+    for (const f of middle) if (!names.includes(f.name) && names.length < 3) names.push(f.name);
+    hiddenFrames = { afterIndex: innerN - 1, count: middle.length + unfetched, names };
+  } else if (unfetched > 0) {
+    const inner = userAll.filter((f) => firstIds.has(f.id)).length;
+    if (inner > 0) hiddenFrames = { afterIndex: inner - 1, count: unfetched, names: [] };
+  }
+  if (hiddenFrames !== undefined || unfetched > 0) truncated = true;
 
   const probeKey = async (v: Variable, frameId: number): Promise<string | null> => {
     // Never probe a lazy value: re-evaluating its path could run a getter in the user's program.
@@ -113,37 +159,70 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     return id;
   };
 
-  const expand = async (node: ObjNode, vref: number, frameId: number, depth: number): Promise<void> => {
-    if (depth >= lim.maxDepth || !budgetOk()) {
+  const plainField = (v: Variable): Field => {
+    const text = cut(v.value, lim.valueTextMax);
+    return v.type !== undefined ? { name: v.name, value: text, type: v.type } : { name: v.name, value: text };
+  };
+
+  const expand = async (node: ObjNode, v: Variable, frameId: number, depth: number, maxDepth: number): Promise<void> => {
+    if (depth >= maxDepth || !budgetOk()) {
       node.truncated = true;
       truncated = true;
       return;
     }
-    const body = await safe('variables', { variablesReference: vref });
+    const body = await safe('variables', { variablesReference: v.variablesReference });
     if (body === undefined) {
       node.truncated = true;
       return;
     }
-    const kids = parseVariables(body).filter((k) => !isHiddenVariable(k));
+    const raw = parseVariables(body);
+    const kids = raw.filter((k) => !isHiddenVariable(k));
     const used = kids.slice(0, lim.maxFieldsPerObject);
-    if (used.length < kids.length) {
+    // The adapter may report more children than it returned (paging): trust its counts only when they exceed what came back.
+    const reported = (v.indexedVariables ?? 0) + (v.namedVariables ?? 0);
+    const totalFields = Math.max(kids.length, reported > raw.length ? reported : 0);
+    if (totalFields > used.length) {
+      node.totalFields = totalFields;
       node.truncated = true;
       truncated = true;
     }
-    for (const k of used) node.fields.push(await toField(k, frameId, depth + 1));
+    let expandedChildren = 0;
+    for (const k of used) {
+      if (k.variablesReference > 0) {
+        if (expandedChildren >= lim.maxExpandedChildren) {
+          node.fields.push(plainField(k));
+          node.truncated = true;
+          truncated = true;
+          continue;
+        }
+        expandedChildren += 1;
+      }
+      node.fields.push(await toField(k, frameId, depth + 1, maxDepth));
+    }
   };
 
-  const toField = async (v: Variable, frameId: number, depth: number): Promise<Field> => {
-    const text = cut(v.value, lim.valueTextMax);
-    const plain = (): Field => (v.type !== undefined ? { name: v.name, value: text, type: v.type } : { name: v.name, value: text });
-    if (v.variablesReference <= 0) return plain();
+  // Within one pause, the same variablesReference always denotes the same object (in every adapter),
+  // so an object seen from several frames is probed and expanded once.
+  const keyByRef = new Map<number, ObjectKey>();
 
+  const toField = async (v: Variable, frameId: number, depth: number, maxDepth: number): Promise<Field> => {
+    const text = cut(v.value, lim.valueTextMax);
+    if (v.variablesReference <= 0) return plainField(v);
+    // Past this frame's depth limit, show the value's summary text: no box, no identity probe, no requests.
+    if (depth >= maxDepth) {
+      truncated = true;
+      return plainField(v);
+    }
+
+    const known = keyByRef.get(v.variablesReference);
+    if (known !== undefined && Object.prototype.hasOwnProperty.call(objects, known)) return { name: v.name, to: known };
     const id = await probeKey(v, frameId);
     const key: ObjectKey = id !== null ? `id:${id}` : `ref:${v.variablesReference}@${opts.seq}`;
+    keyByRef.set(v.variablesReference, key);
     if (Object.prototype.hasOwnProperty.call(objects, key)) return { name: v.name, to: key };
     if (objectCount >= lim.maxObjects) {
       truncated = true;
-      return plain();
+      return plainField(v);
     }
     objectCount += 1;
     const node: ObjNode = {
@@ -155,7 +234,7 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
       stable: id !== null,
     };
     objects[key] = node;
-    await expand(node, v.variablesReference, frameId, depth);
+    await expand(node, v, frameId, depth, maxDepth);
     return { name: v.name, to: key };
   };
 
@@ -175,8 +254,10 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
       const body = await safe('variables', { variablesReference: scope.variablesReference });
       if (body === undefined) continue;
       for (const v of parseVariables(body)) {
-        if (isHiddenVariable(v)) continue;
-        view.locals.push(await toField(v, f.id, 0));
+        if (isHiddenVariable(v) || isGlobalThis(v)) continue;
+        // The paused frame gets the full depth; outer frames only a summary-level view, to keep each step fast.
+        const frameDepth = frames.length === 1 ? lim.maxDepth : Math.min(lim.maxDepth, lim.outerFrameDepth);
+        view.locals.push(await toField(v, f.id, 0, frameDepth));
       }
     }
   }
@@ -189,5 +270,6 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     frames,
     objects,
     stats: { ms: opts.now() - t0, requests, truncated, probes, probeHits },
+    ...(hiddenFrames !== undefined ? { hiddenFrames } : {}),
   };
 }

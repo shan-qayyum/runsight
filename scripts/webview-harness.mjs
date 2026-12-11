@@ -1,5 +1,5 @@
 // Writes a standalone page that runs dist/webview.js against the Python fixture, with acquireVsCodeApi stubbed.
-// Usage: node scripts/webview-harness.mjs <outDir>   (run `npm run build` first)
+// Usage: node scripts/webview-harness.mjs <outDir> [python|deep]   (run `npm run build` first; default fixture: python)
 import { build } from 'esbuild';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -7,8 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outDir = process.argv[2];
-if (!outDir) {
-  console.error('Usage: node scripts/webview-harness.mjs <outDir>');
+const fixture = process.argv[3] ?? 'python';
+if (!outDir || !['python', 'deep'].includes(fixture)) {
+  console.error('Usage: node scripts/webview-harness.mjs <outDir> [python|deep]');
   process.exit(1);
 }
 const bundlePath = join(root, 'dist', 'webview.js');
@@ -22,8 +23,9 @@ const entry = `
 import { layoutSnapshot } from './src/core/layout';
 import { diffSnapshots } from './src/core/diff';
 import { webviewHtml } from './src/webview/html';
-import steps from './src/webview/fixtures/python-steps.json';
-export { layoutSnapshot, diffSnapshots, webviewHtml, steps };
+import pythonSteps from './src/webview/fixtures/python-steps.json';
+import deepSteps from './src/webview/fixtures/deep-steps.json';
+export { layoutSnapshot, diffSnapshots, webviewHtml, pythonSteps, deepSteps };
 `;
 const built = await build({
   stdin: { contents: entry, resolveDir: root, sourcefile: 'harness-entry.ts', loader: 'ts' },
@@ -36,7 +38,7 @@ const built = await build({
 const code = built.outputFiles[0].text;
 const mod = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 
-const steps = mod.steps;
+const steps = fixture === 'deep' ? mod.deepSteps : mod.pythonSteps;
 const messages = steps.map((snapshot, i) => ({
   type: 'show',
   snapshot,

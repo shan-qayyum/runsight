@@ -6,6 +6,8 @@ export interface FakeSession {
   variables: Record<number, unknown>;
   /** Called for `evaluate`; return the result text or throw. */
   evaluate?: (expression: string, frameId: number) => string;
+  /** StackTraceResponse.totalFrames the fake reports: any value, 'omit' (field absent), or default = stackFrames.length. */
+  totalFrames?: unknown;
 }
 
 export interface Call {
@@ -15,6 +17,16 @@ export interface Call {
 
 export interface FakeClient extends DapClient {
   calls: Call[];
+}
+
+function stackBody(s: FakeSession, args: Record<string, unknown>): Record<string, unknown> {
+  const all = Array.isArray(s.stackFrames) ? s.stackFrames : [];
+  const start = typeof args.startFrame === 'number' ? args.startFrame : 0;
+  const levels = typeof args.levels === 'number' && args.levels > 0 ? args.levels : all.length;
+  const body: Record<string, unknown> = { stackFrames: all.slice(start, start + levels) };
+  if (s.totalFrames === 'omit') return body;
+  body.totalFrames = s.totalFrames === undefined ? all.length : s.totalFrames;
+  return body;
 }
 
 export function fakeClient(s: FakeSession, hooks?: { onRequest?: (n: number) => void }): FakeClient {
@@ -27,7 +39,7 @@ export function fakeClient(s: FakeSession, hooks?: { onRequest?: (n: number) => 
       switch (command) {
         case 'stackTrace':
           if (s.stackFrames instanceof Error) throw s.stackFrames;
-          return { stackFrames: s.stackFrames, totalFrames: 99 };
+          return stackBody(s, args);
         case 'scopes': {
           const r = s.scopes[args.frameId as number];
           if (r instanceof Error) throw r;

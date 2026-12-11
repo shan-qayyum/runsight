@@ -1,6 +1,6 @@
 import type { Diff, Field, FromWebview, Layout, LayoutBox, Snapshot, ToWebview } from '../core/types';
 import { LAYOUT } from '../core/types';
-import { aliasCounts, arrowPath, formatValue, stepLabel } from './model';
+import { aliasCounts, arrowPath, formatValue, gapLabel, stepLabel, truncationNote } from './model';
 
 declare function acquireVsCodeApi(): { postMessage(message: FromWebview): void };
 
@@ -11,7 +11,7 @@ const VALUE_MAX = 40;
 
 interface BoxState {
   el: HTMLElement;
-  kind: 'frame' | 'object';
+  kind: 'frame' | 'object' | 'gap';
   stable: boolean;
   leaving: boolean;
   removeTimer: number | undefined;
@@ -99,7 +99,7 @@ function place(el: HTMLElement, lb: LayoutBox): void {
 }
 
 /** Find or create the box for `id`. Boxes persist by id; untracked (unstable) objects are replaced instead of moved. */
-function upsert(id: string, kind: 'frame' | 'object', stable: boolean, lb: LayoutBox, frameIndex: number): BoxState {
+function upsert(id: string, kind: 'frame' | 'object' | 'gap', stable: boolean, lb: LayoutBox, frameIndex: number): BoxState {
   let state = boxes.get(id);
   if (state && kind === 'object' && !(state.stable && stable)) {
     window.clearTimeout(state.removeTimer);
@@ -191,12 +191,20 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
     state.el.setAttribute('aria-label', `Go to ${frame.name}, line ${frame.line}`);
   }
 
-  let objectCount = 0;
+  const gapBox = layoutById.get('gap');
+  if (gapBox && snapshot.hiddenFrames) {
+    alive.add('gap');
+    const state = upsert('gap', 'gap', true, gapBox, -1);
+    const label = gapLabel(snapshot.hiddenFrames);
+    state.el.replaceChildren(h('div', 'gaplabel', label));
+    state.el.title = label;
+    state.el.setAttribute('aria-label', label);
+  }
+
   for (const lb of layout.boxes) {
     if (lb.kind !== 'object') continue;
     const obj = snapshot.objects[lb.id];
     if (!obj) continue;
-    objectCount += 1;
     alive.add(lb.id);
     const state = upsert(lb.id, 'object', obj.stable, lb, -1);
     const changedNames = new Set(obj.stable ? (diff?.changed[lb.id] ?? []) : []);
@@ -209,6 +217,9 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
       if (field.to !== undefined) nextEdges.push({ from: lb, row: i, to: field.to });
       return rowEl(field, changedNames.has(field.name));
     });
+    if (obj.totalFields !== undefined && obj.totalFields > obj.fields.length) {
+      rows.push(h('div', 'row more', `… ${obj.totalFields - obj.fields.length} more`));
+    }
     fillBox(state, obj.type, obj.summary, tags, rows);
     state.el.title = obj.stable ? '' : 'Not tracked between steps: the debugger could not tell if this is the same object as before.';
     if (changedNames.size > 0) flash(state.el);
@@ -219,7 +230,7 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
   }
 
   edges = nextEdges;
-  noteEl.textContent = snapshot.stats.truncated ? `Showing the first ${objectCount} objects` : '';
+  noteEl.textContent = truncationNote(snapshot);
   scheduleWires();
 }
 

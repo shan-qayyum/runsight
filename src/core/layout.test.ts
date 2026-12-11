@@ -164,4 +164,33 @@ describe('layoutSnapshot', () => {
     expect(a).toEqual(b);
     expect(JSON.stringify(s)).toBe(before);
   });
+
+  it('inserts a gap box after frame afterIndex and shifts outer frames down', () => {
+    const base = snap([frame('depth'), frame('depth'), frame('depth'), frame('<module>', [{ name: 'x', value: '1' }])]);
+    const s: Snapshot = { ...base, hiddenFrames: { afterIndex: 1, count: 33, names: ['depth'] } };
+    const l = layoutSnapshot(s);
+    const f2 = box(l.boxes, 'frame:3');
+    const f1 = box(l.boxes, 'frame:2');
+    const gap = box(l.boxes, 'gap');
+    const f0 = box(l.boxes, 'frame:1');
+    const m = box(l.boxes, 'frame:0');
+    expect(l.boxes.map((b) => b.id)).toEqual(['frame:3', 'frame:2', 'gap', 'frame:1', 'frame:0']);
+    expect(f2.y).toBe(LAYOUT.pad);
+    expect(gap).toEqual({ id: 'gap', kind: 'gap', x: LAYOUT.frameX, y: f1.y + f1.h + LAYOUT.frameGap, w: LAYOUT.frameW, h: LAYOUT.gapH });
+    expect(f0.y).toBe(gap.y + gap.h + LAYOUT.frameGap);
+    expect(m.y).toBe(f0.y + f0.h + LAYOUT.frameGap);
+    expect(l.height).toBe(m.y + m.h + LAYOUT.pad);
+  });
+
+  it('adds no gap box without hiddenFrames', () => {
+    expect(layoutSnapshot(snap([frame('a'), frame('b')])).boxes.some((b) => b.kind === 'gap')).toBe(false);
+  });
+
+  it('counts one extra row for a capped object ("... N more")', () => {
+    const capped: ObjNode = { ...obj('id:1', Array.from({ length: 12 }, (_, i) => ({ name: `${i}`, value: '0' }))), totalFields: 60 };
+    const full: ObjNode = { ...obj('id:2', [{ name: 'a', value: '1' }]), totalFields: 1 };
+    const l = layoutSnapshot(snap([frame('main', [{ name: 'a', to: 'id:1' }, { name: 'b', to: 'id:2' }])], [capped, full]));
+    expect(box(l.boxes, 'id:1').h).toBe(LAYOUT.headerH + LAYOUT.rowH * 13);
+    expect(box(l.boxes, 'id:2').h).toBe(LAYOUT.headerH + LAYOUT.rowH);
+  });
 });

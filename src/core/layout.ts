@@ -15,6 +15,10 @@ export function layoutSnapshot(s: Snapshot): Layout {
     const h = boxHeight(frame.locals.length);
     boxes.push({ id: `frame:${frameCount - 1 - i}`, kind: 'frame', x: LAYOUT.frameX, y, w: LAYOUT.frameW, h });
     y += h + LAYOUT.frameGap;
+    if (s.hiddenFrames !== undefined && s.hiddenFrames.afterIndex === i) {
+      boxes.push({ id: 'gap', kind: 'gap', x: LAYOUT.frameX, y, w: LAYOUT.frameW, h: LAYOUT.gapH });
+      y += LAYOUT.gapH + LAYOUT.frameGap;
+    }
   });
 
   // Objects, breadth-first from the frame locals (innermost first).
@@ -38,7 +42,10 @@ export function layoutSnapshot(s: Snapshot): Layout {
   for (const key of order) {
     const column = Math.min(depthOf.get(key) as number, LAYOUT.maxColumns - 1);
     const top = columnY[column] ?? LAYOUT.pad;
-    const h = boxHeight(s.objects[key]?.fields.length ?? 0);
+    const node = s.objects[key];
+    const fieldCount = node?.fields.length ?? 0;
+    const more = node?.totalFields !== undefined && node.totalFields > fieldCount ? 1 : 0;
+    const h = boxHeight(fieldCount + more);
     boxes.push({
       id: key,
       kind: 'object',

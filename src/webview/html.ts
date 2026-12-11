@@ -52,6 +52,8 @@ main { position: relative; flex: 1; min-height: 0; }
 .box.frame { border-color: var(--rs-frame); cursor: pointer; }
 .box.frame.top { box-shadow: 0 0 0 1px var(--rs-frame); }
 .box.untracked { border-style: dashed; }
+.box.gap { border-style: dashed; background: transparent; }
+.gaplabel { height: 100%; display: flex; align-items: center; justify-content: center; padding: 0 6px; font: italic 11px var(--rs-font); color: var(--rs-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .box.entering, .box.leaving { opacity: 0; }
 .box.flash { animation: flash 1.2s ease; }
 @keyframes flash { 0% { background: color-mix(in srgb, var(--rs-changed) 45%, transparent); } 100% { background: transparent; } }
@@ -63,6 +65,7 @@ main { position: relative; flex: 1; min-height: 0; }
 .tag.cut { color: var(--rs-dim); }
 .row { height: 19px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between; gap: 10px; white-space: nowrap; }
 .row.changed { background: color-mix(in srgb, var(--rs-changed) 30%, transparent); box-shadow: inset 2px 0 0 var(--rs-changed); }
+.row.more { color: var(--rs-dim); font-style: italic; justify-content: flex-start; }
 .row .k { color: var(--rs-dim); flex: none; }
 .row .v { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rs-arrow); flex: none; }

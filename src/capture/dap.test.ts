@@ -6,6 +6,7 @@ import {
   parseEvaluateResult,
   parseScopes,
   parseStackFrames,
+  parseTotalFrames,
   parseVariables,
 } from './dap';
 
@@ -59,5 +60,29 @@ describe('dap guards', () => {
     expect(parseEvaluateResult({ result: '12' })).toBe('12');
     expect(parseEvaluateResult({ result: 12 })).toBeNull();
     expect(parseEvaluateResult(undefined)).toBeNull();
+  });
+});
+
+describe('phase 2 guards', () => {
+  it('reads indexedVariables / namedVariables only when they are non-negative finite numbers', () => {
+    expect(asVariable({ name: 'l', value: '[]', variablesReference: 3, indexedVariables: 60, namedVariables: 2 })).toMatchObject({
+      indexedVariables: 60,
+      namedVariables: 2,
+    });
+    const bad = asVariable({ name: 'l', value: '', variablesReference: 3, indexedVariables: -1, namedVariables: 'x' });
+    expect(bad?.indexedVariables).toBeUndefined();
+    expect(bad?.namedVariables).toBeUndefined();
+    expect(asVariable({ name: 'l', value: '', indexedVariables: Infinity })?.indexedVariables).toBeUndefined();
+  });
+
+  it('parseTotalFrames accepts only a finite non-negative number', () => {
+    expect(parseTotalFrames({ stackFrames: [], totalFrames: 41 })).toBe(41);
+    expect(parseTotalFrames({ totalFrames: 41.9 })).toBe(41);
+    expect(parseTotalFrames({ totalFrames: '41' })).toBeNull();
+    expect(parseTotalFrames({ totalFrames: -2 })).toBeNull();
+    expect(parseTotalFrames({ totalFrames: NaN })).toBeNull();
+    expect(parseTotalFrames({})).toBeNull();
+    expect(parseTotalFrames(null)).toBeNull();
+    expect(parseTotalFrames({ totalFrames: 1e12 })).toBe(1_000_000);
   });
 });

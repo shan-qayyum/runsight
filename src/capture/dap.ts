@@ -36,6 +36,9 @@ export interface Variable {
   evaluateName?: string;
   /** DAP VariablePresentationHint.lazy: the value is only computed on demand (e.g. a JS getter). */
   lazy?: boolean;
+  /** DAP Variable.indexedVariables / namedVariables: child counts the adapter reports (may exceed what it returned). */
+  indexedVariables?: number;
+  namedVariables?: number;
 }
 
 export interface EvaluateResponseBody {
@@ -49,6 +52,13 @@ function isRecord(x: unknown): x is Record<string, unknown> {
 
 function str(x: unknown): string | undefined {
   return typeof x === 'string' ? x : undefined;
+}
+
+/** Largest frame/child count we believe from an adapter. */
+export const MAX_REPORTED_COUNT = 1_000_000;
+
+function count(x: unknown): number | undefined {
+  return typeof x === 'number' && Number.isFinite(x) && x >= 0 ? Math.min(Math.floor(x), MAX_REPORTED_COUNT) : undefined;
 }
 
 function refNumber(x: unknown): number {
@@ -93,6 +103,12 @@ export function parseStackFrames(body: unknown): StackFrame[] | null {
   return out;
 }
 
+/** StackTraceResponse.totalFrames, or null when absent or not a sane number. */
+export function parseTotalFrames(body: unknown): number | null {
+  if (!isRecord(body)) return null;
+  return count(body.totalFrames) ?? null;
+}
+
 export function asScope(x: unknown): Scope | null {
   if (!isRecord(x)) return null;
   const name = str(x.name);
@@ -128,6 +144,10 @@ export function asVariable(x: unknown): Variable | null {
   const en = str(x.evaluateName);
   if (en !== undefined) v.evaluateName = en;
   if (isRecord(x.presentationHint) && x.presentationHint.lazy === true) v.lazy = true;
+  const indexed = count(x.indexedVariables);
+  if (indexed !== undefined) v.indexedVariables = indexed;
+  const named = count(x.namedVariables);
+  if (named !== undefined) v.namedVariables = named;
   return v;
 }
 

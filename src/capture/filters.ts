@@ -57,3 +57,14 @@ export function isHiddenVariable(v: Variable): boolean {
   if (v.name.length >= 4 && v.name.startsWith('__') && v.name.endsWith('__')) return true;
   return v.type !== undefined && HIDDEN_TYPES.has(v.type);
 }
+
+const GLOBAL_THIS_TYPES = new Set(['global', 'Window', 'globalThis']);
+
+/** True for a JS `this` that is the global object: drawing it would show the whole runtime. */
+export function isGlobalThis(v: Variable): boolean {
+  if (v.name !== 'this') return false;
+  if (v.type !== undefined && GLOBAL_THIS_TYPES.has(v.type)) return true;
+  // The name must stand alone ("global {…}", "Window", "globalThis"), so a user class such as
+  // GlobalCounter or WindowManager is still drawn.
+  return /^(global|window|globalthis)\s*(\{|$)/i.test(v.value.trim());
+}

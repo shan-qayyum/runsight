@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Snapshot } from '../core/types';
-import { aliasCounts, arrowPath, formatValue, stepLabel } from './model';
+import { aliasCounts, arrowPath, formatValue, gapLabel, stepLabel, truncationNote } from './model';
 
 function snap(frames: Snapshot['frames']): Snapshot {
   return {
@@ -52,5 +52,52 @@ describe('formatValue', () => {
   it('handles tiny max', () => {
     expect(formatValue('abc', 1)).toBe('…');
     expect(formatValue('abc', 0)).toBe('');
+  });
+});
+
+describe('gapLabel', () => {
+  it('names the hidden calls', () => {
+    expect(gapLabel({ afterIndex: 1, count: 33, names: ['depth'] })).toBe('… 33 more calls of depth()');
+    expect(gapLabel({ afterIndex: 1, count: 5, names: ['a', 'b'] })).toBe('… 5 more calls of a(), b()');
+  });
+  it('says + others when the names were capped at 3', () => {
+    expect(gapLabel({ afterIndex: 0, count: 9, names: ['a', 'b', 'c'] })).toBe('… 9 more calls of a(), b(), c() + others');
+  });
+  it('handles one call and no names', () => {
+    expect(gapLabel({ afterIndex: 0, count: 1, names: ['f'] })).toBe('… 1 more call of f()');
+    expect(gapLabel({ afterIndex: 0, count: 4, names: [] })).toBe('… 4 more calls');
+  });
+});
+
+describe('truncationNote', () => {
+  const field = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `${i}`, value: '0' }));
+  const node = (key: string, extra: object = {}) => ({ key, type: 'list', summary: '', fields: field(12), truncated: false, stable: true, ...extra });
+  it('is empty when nothing was cut', () => {
+    expect(truncationNote(snap([]))).toBe('');
+  });
+  it('names hidden frames and capped lists', () => {
+    const s = {
+      ...snap([{ index: 0, name: 'd', line: 1, locals: [] }, { index: 1, name: 'm', line: 1, locals: [] }]),
+      hiddenFrames: { afterIndex: 0, count: 39, names: ['d'] },
+      objects: { 'id:1': node('id:1', { totalFields: 60 }) },
+      stats: { ms: 0, requests: 0, truncated: true, probes: 0, probeHits: 0 },
+    };
+    expect(truncationNote(s)).toBe('Showing 2 of 41 calls; some lists are cut to 12 items.');
+  });
+  it('mentions only the frame cut', () => {
+    const s = { ...snap([{ index: 0, name: 'd', line: 1, locals: [] }]), hiddenFrames: { afterIndex: 0, count: 4, names: [] }, stats: { ms: 0, requests: 0, truncated: true, probes: 0, probeHits: 0 } };
+    expect(truncationNote(s)).toBe('Showing 1 of 5 calls.');
+  });
+  it('mentions only cut lists, using the largest field count', () => {
+    const s = { ...snap([]), objects: { 'id:1': node('id:1', { totalFields: 60 }) }, stats: { ms: 0, requests: 0, truncated: true, probes: 0, probeHits: 0 } };
+    expect(truncationNote(s)).toBe('Some lists are cut to 12 items.');
+  });
+  it('mentions deeper objects that were cut', () => {
+    const s = { ...snap([]), objects: { 'id:1': node('id:1', { truncated: true, fields: field(3) }) }, stats: { ms: 0, requests: 0, truncated: true, probes: 0, probeHits: 0 } };
+    expect(truncationNote(s)).toBe('Some objects are shown only in part.');
+  });
+  it('falls back to a generic sentence when only a budget was hit', () => {
+    const s = { ...snap([]), stats: { ms: 0, requests: 0, truncated: true, probes: 0, probeHits: 0 } };
+    expect(truncationNote(s)).toBe('Some of your program is not shown (the capture hit its limits).');
   });
 });

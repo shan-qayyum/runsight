@@ -2,7 +2,7 @@
   "name": "runsight",
   "displayName": "Runsight",
   "description": "See your program run: while you debug, Runsight draws your call stack and objects beside the code and animates what each step changes.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "runsight-local",
   "private": true,
   "license": "UNLICENSED",

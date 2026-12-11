@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StackFrame, Variable } from './dap';
-import { isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
+import { isGlobalThis, isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
 
 const frame = (over: Partial<StackFrame> = {}): StackFrame => ({
   id: 1,
@@ -102,5 +102,28 @@ describe('isHiddenVariable', () => {
     expect(isHiddenVariable(v('_private'))).toBe(false);
     expect(isHiddenVariable(v('__x'))).toBe(false);
     expect(isHiddenVariable(v('return_value', 'int'))).toBe(false);
+  });
+});
+
+describe('isGlobalThis', () => {
+  const t = (over: Partial<Variable>): Variable => ({ name: 'this', value: '', variablesReference: 5, ...over });
+
+  it('is true for a global `this` by type or by value text', () => {
+    expect(isGlobalThis(t({ type: 'global' }))).toBe(true);
+    expect(isGlobalThis(t({ type: 'Window' }))).toBe(true);
+    expect(isGlobalThis(t({ type: 'globalThis' }))).toBe(true);
+    expect(isGlobalThis(t({ value: 'global {global: global, clearImmediate: ƒ}' }))).toBe(true);
+    expect(isGlobalThis(t({ value: 'Window {window: Window}' }))).toBe(true);
+    expect(isGlobalThis(t({ value: 'GLOBAL' }))).toBe(true);
+  });
+
+  it('is false for a class instance, and for variables not named this', () => {
+    expect(isGlobalThis(t({ type: 'Counter', value: 'Counter {n: 1}' }))).toBe(false);
+    expect(isGlobalThis(t({ value: 'Object {a: 1}' }))).toBe(false);
+    // A user class whose name merely starts with Global/Window must still be drawn.
+    expect(isGlobalThis(t({ type: 'GlobalCounter', value: 'GlobalCounter {n: 1}' }))).toBe(false);
+    expect(isGlobalThis(t({ value: 'WindowManager {open: 2}' }))).toBe(false);
+    expect(isGlobalThis(t({ value: 'globalSettings' }))).toBe(false);
+    expect(isGlobalThis({ name: 'g', value: 'global', type: 'global', variablesReference: 5 })).toBe(false);
   });
 });

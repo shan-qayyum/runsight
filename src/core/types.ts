@@ -31,6 +31,8 @@ export interface ObjNode {
   truncated: boolean;
   /** True when `key` came from an identity probe (safe to animate as "the same object"). */
   stable: boolean;
+  /** Phase 2: how many children the adapter reported, when more than `fields` holds (draw "… N more"). */
+  totalFields?: number;
 }
 
 export interface FrameView {
@@ -65,6 +67,11 @@ export interface Snapshot {
   frames: FrameView[];
   objects: Record<ObjectKey, ObjNode>;
   stats: CaptureStats;
+  /**
+   * Phase 2: frames left out of a deep stack. `frames[0..afterIndex]` are the innermost kept frames,
+   * then `count` frames are hidden, then the outermost kept frames follow. Absent when nothing was hidden.
+   */
+  hiddenFrames?: { afterIndex: number; count: number; names: string[] };
 }
 
 export interface Diff {
@@ -84,7 +91,7 @@ export interface Diff {
 /** Box ids: frames are `frame:<depthFromOutermost>` (outermost = 0) so a frame keeps its box while inner calls come and go; objects use their ObjectKey. */
 export interface LayoutBox {
   id: string;
-  kind: 'frame' | 'object';
+  kind: 'frame' | 'object' | 'gap';
   x: number;
   y: number;
   w: number;
@@ -127,7 +134,13 @@ export const CAPTURE_LIMITS = {
   maxFrames: 8,
   maxDepth: 4,
   maxObjects: 150,
-  maxFieldsPerObject: 50,
+  maxFieldsPerObject: 12,
+  /** Phase 2: child objects expanded per collection/object; later children are listed by their summary text only. */
+  maxExpandedChildren: 6,
+  /** Phase 2: when a stack is cut, how many outermost user frames are always kept (where the program's data lives). */
+  keepOuterFrames: 2,
+  /** Phase 2: object levels drawn for frames other than the innermost (the innermost uses maxDepth). */
+  outerFrameDepth: 2,
   maxRequests: 400,
   timeBudgetMs: 2000,
   valueTextMax: 80,
@@ -147,4 +160,6 @@ export const LAYOUT = {
   rowH: 19,
   frameGap: 16,
   maxColumns: 4,
+  /** Phase 2: height of the "… N more calls" marker between kept frames. */
+  gapH: 28,
 } as const;

@@ -1,0 +1,699 @@
+[
+ {
+  "seq": 0,
+  "at": 1763000000000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "40"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "39"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "38"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 3,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "37"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 4,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "36"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 5,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "35"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 6,
+    "name": "depth",
+    "line": 14,
+    "locals": [
+     {
+      "name": "n",
+      "value": "1"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 7,
+    "name": "<module>",
+    "line": 30,
+    "locals": [
+     {
+      "name": "customers",
+      "to": "id:1"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     },
+     {
+      "name": "total",
+      "value": "60"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:100": {
+    "key": "id:100",
+    "type": "dict",
+    "summary": "{'name': 'Customer 0', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 0'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[1 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:101": {
+    "key": "id:101",
+    "type": "dict",
+    "summary": "{'name': 'Customer 1', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 1'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[2 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:102": {
+    "key": "id:102",
+    "type": "dict",
+    "summary": "{'name': 'Customer 2', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 2'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[3 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:103": {
+    "key": "id:103",
+    "type": "dict",
+    "summary": "{'name': 'Customer 3', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 3'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[4 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:104": {
+    "key": "id:104",
+    "type": "dict",
+    "summary": "{'name': 'Customer 4', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 4'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[5 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:105": {
+    "key": "id:105",
+    "type": "dict",
+    "summary": "{'name': 'Customer 5', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 5'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[6 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:1": {
+    "key": "id:1",
+    "type": "list",
+    "summary": "list of 60",
+    "fields": [
+     {
+      "name": "0",
+      "to": "id:100",
+      "type": "dict"
+     },
+     {
+      "name": "1",
+      "to": "id:101",
+      "type": "dict"
+     },
+     {
+      "name": "2",
+      "to": "id:102",
+      "type": "dict"
+     },
+     {
+      "name": "3",
+      "to": "id:103",
+      "type": "dict"
+     },
+     {
+      "name": "4",
+      "to": "id:104",
+      "type": "dict"
+     },
+     {
+      "name": "5",
+      "to": "id:105",
+      "type": "dict"
+     },
+     {
+      "name": "6",
+      "value": "{'name': 'Customer 6', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "7",
+      "value": "{'name': 'Customer 7', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "8",
+      "value": "{'name': 'Customer 8', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "9",
+      "value": "{'name': 'Customer 9', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "10",
+      "value": "{'name': 'Customer 10', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "11",
+      "value": "{'name': 'Customer 11', 'orders': [...]}",
+      "type": "dict"
+     }
+    ],
+    "truncated": true,
+    "stable": true,
+    "totalFields": 60
+   },
+   "id:10": {
+    "key": "id:10",
+    "type": "list",
+    "summary": "[0, 1]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "0",
+      "type": "int"
+     },
+     {
+      "name": "1",
+      "value": "1",
+      "type": "int"
+     }
+    ],
+    "truncated": true,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 698,
+   "requests": 26,
+   "truncated": true,
+   "probes": 8,
+   "probeHits": 8
+  },
+  "hiddenFrames": {
+   "afterIndex": 5,
+   "count": 33,
+   "names": [
+    "depth"
+   ]
+  }
+ },
+ {
+  "seq": 1,
+  "at": 1763000001000,
+  "sessionType": "debugpy",
+  "threadId": 1,
+  "frames": [
+   {
+    "index": 0,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "41"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 1,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "40"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 2,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "39"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 3,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "38"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 4,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "37"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 5,
+    "name": "depth",
+    "line": 12,
+    "locals": [
+     {
+      "name": "n",
+      "value": "36"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 6,
+    "name": "depth",
+    "line": 14,
+    "locals": [
+     {
+      "name": "n",
+      "value": "1"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     }
+    ]
+   },
+   {
+    "index": 7,
+    "name": "<module>",
+    "line": 30,
+    "locals": [
+     {
+      "name": "customers",
+      "to": "id:1"
+     },
+     {
+      "name": "trail",
+      "to": "id:10"
+     },
+     {
+      "name": "total",
+      "value": "60"
+     }
+    ]
+   }
+  ],
+  "objects": {
+   "id:100": {
+    "key": "id:100",
+    "type": "dict",
+    "summary": "{'name': 'Customer 0', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 0'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[1 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:101": {
+    "key": "id:101",
+    "type": "dict",
+    "summary": "{'name': 'Customer 1', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 1'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[2 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:102": {
+    "key": "id:102",
+    "type": "dict",
+    "summary": "{'name': 'Customer 2', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 2'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[3 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:103": {
+    "key": "id:103",
+    "type": "dict",
+    "summary": "{'name': 'Customer 3', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 3'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[4 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:104": {
+    "key": "id:104",
+    "type": "dict",
+    "summary": "{'name': 'Customer 4', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 4'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[5 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:105": {
+    "key": "id:105",
+    "type": "dict",
+    "summary": "{'name': 'Customer 5', 'orders': [...]}",
+    "fields": [
+     {
+      "name": "'name'",
+      "value": "'Customer 5'",
+      "type": "str"
+     },
+     {
+      "name": "'orders'",
+      "value": "[6 items]",
+      "type": "list"
+     }
+    ],
+    "truncated": false,
+    "stable": true
+   },
+   "id:1": {
+    "key": "id:1",
+    "type": "list",
+    "summary": "list of 60",
+    "fields": [
+     {
+      "name": "0",
+      "to": "id:100",
+      "type": "dict"
+     },
+     {
+      "name": "1",
+      "to": "id:101",
+      "type": "dict"
+     },
+     {
+      "name": "2",
+      "to": "id:102",
+      "type": "dict"
+     },
+     {
+      "name": "3",
+      "to": "id:103",
+      "type": "dict"
+     },
+     {
+      "name": "4",
+      "to": "id:104",
+      "type": "dict"
+     },
+     {
+      "name": "5",
+      "to": "id:105",
+      "type": "dict"
+     },
+     {
+      "name": "6",
+      "value": "{'name': 'Customer 6', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "7",
+      "value": "{'name': 'Customer 7', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "8",
+      "value": "{'name': 'Customer 8', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "9",
+      "value": "{'name': 'Customer 9', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "10",
+      "value": "{'name': 'Customer 10', 'orders': [...]}",
+      "type": "dict"
+     },
+     {
+      "name": "11",
+      "value": "{'name': 'Customer 11', 'orders': [...]}",
+      "type": "dict"
+     }
+    ],
+    "truncated": true,
+    "stable": true,
+    "totalFields": 60
+   },
+   "id:10": {
+    "key": "id:10",
+    "type": "list",
+    "summary": "[0]",
+    "fields": [
+     {
+      "name": "0",
+      "value": "0",
+      "type": "int"
+     }
+    ],
+    "truncated": true,
+    "stable": true
+   }
+  },
+  "stats": {
+   "ms": 698,
+   "requests": 26,
+   "truncated": true,
+   "probes": 8,
+   "probeHits": 8
+  },
+  "hiddenFrames": {
+   "afterIndex": 5,
+   "count": 33,
+   "names": [
+    "depth"
+   ]
+  }
+ }
+]

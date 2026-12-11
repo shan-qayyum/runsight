@@ -43,7 +43,8 @@ describe('python-shaped session', () => {
   });
 
   it('builds list, dict, instance chain with stable probe keys', async () => {
-    const snap = await captureSnapshot(fakeClient(pythonSession()), base());
+    // The chain sits in the outer <module> frame; give outer frames full depth here (per-frame depth is tested in depth.test.ts).
+    const snap = await captureSnapshot(fakeClient(pythonSession()), base({ limits: { outerFrameDepth: 4 } }));
     const o = snap.objects;
     expect(Object.keys(o).sort()).toEqual(['id:1001', 'id:1002', 'id:2001', 'id:2002', 'id:2003', 'id:2004']);
     expect(o['id:1001']).toMatchObject({ type: 'list', summary: '[3, 1, 2]', stable: true, truncated: false });
@@ -71,7 +72,7 @@ describe('python-shaped session', () => {
 
   it('counts stats', async () => {
     const client = fakeClient(pythonSession());
-    const snap = await captureSnapshot(client, base());
+    const snap = await captureSnapshot(client, base({ limits: { outerFrameDepth: 4 } }));
     expect(snap.stats.requests).toBe(client.calls.length);
     expect(snap.stats.probes).toBe(7);
     expect(snap.stats.probeHits).toBe(7);
@@ -167,7 +168,7 @@ describe('probe failure', () => {
   });
 
   it('never probes a variable without evaluateName, or an unsupported session', async () => {
-    const snap = await captureSnapshot(fakeClient(pythonSession()), base());
+    const snap = await captureSnapshot(fakeClient(pythonSession()), base({ limits: { outerFrameDepth: 4 } }));
     // n1.next.next.next children and node 24 lack evaluateName on some entries; probes only count evaluateName ones
     expect(snap.stats.probes).toBe(7);
     const other = fakeClient(pythonSession());
@@ -210,8 +211,10 @@ describe('budgets and limits', () => {
     expect(narrow.objects['id:1001']?.truncated).toBe(true);
 
     const shallow = await captureSnapshot(fakeClient(pythonSession()), base({ limits: { maxDepth: 1 } }));
-    expect(shallow.objects['id:2002']?.truncated).toBe(true);
-    expect(shallow.objects['id:2002']?.fields).toEqual([]);
+    // Past the depth limit a value is shown as its summary text, not as an empty box, and the cut is reported.
+    expect(shallow.objects['id:2002']).toBeUndefined();
+    expect(shallow.objects['id:2001']?.fields.find((f) => f.name === 'next')).toEqual({ name: 'next', value: '<Node object at 0x2>', type: 'Node' });
+    expect(shallow.stats.truncated).toBe(true);
 
     const fewFrames = await captureSnapshot(fakeClient(pythonSession()), base({ limits: { maxFrames: 2 } }));
     expect(fewFrames.frames).toHaveLength(2);
@@ -286,5 +289,233 @@ describe('cancellation', () => {
       },
     });
     await expect(captureSnapshot(client, base({ signal }))).rejects.toBeInstanceOf(CaptureCancelled);
+  });
+});
+
+// ---------- phase 2 ----------
+
+const userFrame = (id: number, name: string, path = '/work/deep.py'): Record<string, unknown> => ({
+  id,
+  name,
+  line: 3,
+  source: { name: path.split('/').pop(), path },
+});
+
+/** `depth` recursion: ids 1..n are `depth` (innermost first), then `<module>`. */
+function deepFrames(n: number): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (let i = 1; i <= n; i++) out.push(userFrame(i, 'depth'));
+  out.push(userFrame(n + 1, '<module>'));
+  return out;
+}
+
+const stackCalls = (c: { calls: { command: string; args: Record<string, unknown> }[] }) =>
+  c.calls.filter((x) => x.command === 'stackTrace').map((x) => x.args);
+
+describe('deep stacks (phase 2)', () => {
+  it('41 frames with totalFrames: fetches the outermost frames, keeps 6 + 2, hiddenFrames exact', async () => {
+    const client = fakeClient({ stackFrames: deepFrames(40), scopes: {}, variables: {} });
+    const snap = await captureSnapshot(client, base());
+    expect(snap.frames.map((f) => [f.index, f.name])).toEqual([
+      [0, 'depth'], [1, 'depth'], [2, 'depth'], [3, 'depth'], [4, 'depth'], [5, 'depth'],
+      [6, 'depth'], [7, '<module>'],
+    ]);
+    expect(snap.hiddenFrames).toEqual({ afterIndex: 5, count: 33, names: ['depth'] });
+    expect(snap.stats.truncated).toBe(true);
+    expect(stackCalls(client)).toEqual([
+      { threadId: 1, startFrame: 0, levels: 24 },
+      { threadId: 1, startFrame: 24, levels: 17 },
+    ]);
+  });
+
+  it('41 frames without totalFrames: uses only what was fetched', async () => {
+    const client = fakeClient({ stackFrames: deepFrames(40), scopes: {}, variables: {}, totalFrames: 'omit' });
+    const snap = await captureSnapshot(client, base());
+    expect(stackCalls(client)).toHaveLength(1);
+    expect(snap.frames).toHaveLength(8);
+    expect(snap.frames[7]?.name).toBe('depth');
+    expect(snap.hiddenFrames).toEqual({ afterIndex: 5, count: 16, names: ['depth'] });
+    expect(snap.stats.truncated).toBe(true);
+  });
+
+  it('ignores an untrusted totalFrames (string, negative, NaN, below what was received)', async () => {
+    for (const totalFrames of ['41', -4, NaN, null, 3]) {
+      const client = fakeClient({ stackFrames: deepFrames(40), scopes: {}, variables: {}, totalFrames });
+      const snap = await captureSnapshot(client, base());
+      expect(stackCalls(client)).toHaveLength(1);
+      expect(snap.hiddenFrames).toEqual({ afterIndex: 5, count: 16, names: ['depth'] });
+    }
+  });
+
+  it('a huge totalFrames costs at most 3 extra stackTrace requests and never throws', async () => {
+    const client = fakeClient({ stackFrames: deepFrames(40), scopes: {}, variables: {}, totalFrames: 1e15 });
+    const snap = await captureSnapshot(client, base());
+    expect(stackCalls(client).length).toBeLessThanOrEqual(4);
+    expect(snap.frames).toHaveLength(8);
+    expect(snap.stats.truncated).toBe(true);
+    expect(snap.hiddenFrames?.count).toBeGreaterThanOrEqual(16);
+  });
+
+  it('node-shaped stack: the module frame sits below 7 loader frames and is still kept', async () => {
+    const internal = (id: number): Record<string, unknown> =>
+      userFrame(id, 'Module._compile', 'node:internal/modules/cjs/loader');
+    const frames = [...deepFrames(41)];
+    for (let i = 0; i < 7; i++) frames.push(internal(100 + i));
+    const client = fakeClient({ stackFrames: frames, scopes: {}, variables: {}, totalFrames: 49 });
+    const snap = await captureSnapshot(client, base({ sessionType: 'pwa-node' }));
+    expect(snap.frames).toHaveLength(8);
+    expect(snap.frames[7]?.name).toBe('<module>');
+    expect(snap.hiddenFrames).toEqual({ afterIndex: 5, count: 34, names: ['depth'] });
+    expect(snap.stats.truncated).toBe(true);
+    expect(stackCalls(client)).toEqual([
+      { threadId: 1, startFrame: 0, levels: 24 },
+      { threadId: 1, startFrame: 29, levels: 20 },
+    ]);
+  });
+
+  it('hiddenFrames names: distinct, in stack order, at most 3', async () => {
+    const frames: Record<string, unknown>[] = [];
+    const names = ['a', 'b', 'a', 'c', 'd', 'e', 'f', 'g', 'a', 'b', 'c', 'd', 'e', 'm'];
+    names.forEach((n, i) => frames.push(userFrame(i + 1, n)));
+    const snap = await captureSnapshot(fakeClient({ stackFrames: frames, scopes: {}, variables: {} }), base());
+    // kept: first 6 (a b a c d e), last 2 (e m); hidden: f g a b c d
+    expect(snap.hiddenFrames).toEqual({ afterIndex: 5, count: 6, names: ['f', 'g', 'a'] });
+  });
+
+  it('a short stack has no hiddenFrames and is not truncated', async () => {
+    const snap = await captureSnapshot(fakeClient({ stackFrames: deepFrames(5), scopes: {}, variables: {} }), base());
+    expect(snap.frames).toHaveLength(6);
+    expect(snap.hiddenFrames).toBeUndefined();
+    expect(snap.stats.truncated).toBe(false);
+  });
+
+  it('survives a failing outer-frame request by reporting what it knows', async () => {
+    const client = fakeClient({ stackFrames: deepFrames(40), scopes: {}, variables: {} });
+    const orig = client.request.bind(client);
+    client.request = async (command, args) => {
+      if (command === 'stackTrace' && args.startFrame !== 0) throw new Error('nope');
+      return orig(command, args);
+    };
+    const snap = await captureSnapshot(client, base());
+    expect(snap.frames).toHaveLength(8);
+    expect(snap.hiddenFrames?.afterIndex).toBe(5);
+    expect(snap.stats.truncated).toBe(true);
+  });
+});
+
+describe('this as the global object (phase 2)', () => {
+  const session = (): FakeSession => ({
+    stackFrames: [userFrame(1, 'f', '/w/a.js'), userFrame(2, 'method', '/w/a.js')],
+    scopes: {
+      1: [{ name: 'Local', variablesReference: 10, presentationHint: 'locals' }],
+      2: [{ name: 'Local', variablesReference: 20, presentationHint: 'locals' }],
+    },
+    variables: {
+      10: [v('this', 'global {global: global}', 'global', 30), v('x', '1', 'number')],
+      20: [v('this', 'Counter {n: 1}', 'Counter', 31), v('y', '2', 'number')],
+      30: [v('console', 'console', 'object', 40)],
+      31: [v('n', '1', 'number')],
+    },
+  });
+
+  it('drops the global `this` and never expands it, but keeps a class instance `this`', async () => {
+    const client = fakeClient(session());
+    const snap = await captureSnapshot(client, base({ sessionType: 'pwa-node', identityProbe: false }));
+    expect(snap.frames[0]?.locals.map((l) => l.name)).toEqual(['x']);
+    expect(snap.frames[1]?.locals.map((l) => l.name)).toEqual(['this', 'y']);
+    expect(Object.keys(snap.objects)).toEqual(['ref:31@5']);
+    const asked = client.calls.filter((c) => c.command === 'variables').map((c) => c.args.variablesReference);
+    expect(asked).not.toContain(30);
+  });
+});
+
+describe('bounded objects (phase 2)', () => {
+  const listSession = (n: number, extra: Record<string, unknown> = {}): FakeSession => {
+    const kids: Record<string, unknown>[] = [];
+    const variables: Record<number, unknown> = {};
+    for (let i = 0; i < n; i++) {
+      kids.push(v(String(i), `{'id': ${i}}`, 'dict', 100 + i));
+      variables[100 + i] = [v('id', String(i), 'int')];
+    }
+    variables[10] = [{ ...v('customers', `[… ${n} items]`, 'list', 11), ...extra }];
+    variables[11] = kids;
+    return {
+      stackFrames: [userFrame(1, '<module>')],
+      scopes: { 1: [{ name: 'Locals', variablesReference: 10, presentationHint: 'locals' }] },
+      variables,
+    };
+  };
+
+  it('60-element list: 12 fields, totalFields 60, 6 expanded, the rest summary values, truncated everywhere', async () => {
+    const snap = await captureSnapshot(fakeClient(listSession(60)), base({ identityProbe: false }));
+    const list = snap.objects['ref:11@5'];
+    expect(list?.fields).toHaveLength(12);
+    expect(list?.totalFields).toBe(60);
+    expect(list?.truncated).toBe(true);
+    expect(list?.fields.slice(0, 6).every((f) => f.to !== undefined && f.value === undefined)).toBe(true);
+    const rest = list?.fields.slice(6) ?? [];
+    expect(rest.every((f) => f.to === undefined && f.value?.startsWith("{'id'") === true && f.type === 'dict')).toBe(true);
+    expect(Object.keys(snap.objects)).toHaveLength(7);
+    expect(snap.stats.truncated).toBe(true);
+  });
+
+  it('exactly 12 object children: no totalFields, but only 6 expanded so still cut', async () => {
+    const snap = await captureSnapshot(fakeClient(listSession(12)), base({ identityProbe: false }));
+    const list = snap.objects['ref:11@5'];
+    expect(list?.fields).toHaveLength(12);
+    expect(list?.totalFields).toBeUndefined();
+    // 12 object children: only 6 may be expanded, so it is still cut
+    expect(list?.truncated).toBe(true);
+    expect(snap.stats.truncated).toBe(true);
+  });
+
+  it('more than 6 object children but 8 fields: not capped, parent marked truncated, totalFields absent', async () => {
+    const snap = await captureSnapshot(fakeClient(listSession(8)), base({ identityProbe: false }));
+    const list = snap.objects['ref:11@5'];
+    expect(list?.fields).toHaveLength(8);
+    expect(list?.totalFields).toBeUndefined();
+    expect(list?.truncated).toBe(true);
+    expect(list?.fields.filter((f) => f.to !== undefined)).toHaveLength(6);
+  });
+
+  it('6 object children: all expanded, nothing truncated', async () => {
+    const snap = await captureSnapshot(fakeClient(listSession(6)), base({ identityProbe: false }));
+    expect(snap.objects['ref:11@5']?.truncated).toBe(false);
+    expect(snap.stats.truncated).toBe(false);
+  });
+
+  it('13 primitive children: 12 kept, totalFields 13', async () => {
+    const kids = Array.from({ length: 13 }, (_, i) => v(String(i), String(i), 'int'));
+    const s: FakeSession = {
+      stackFrames: [userFrame(1, '<module>')],
+      scopes: { 1: [{ name: 'Locals', variablesReference: 10, presentationHint: 'locals' }] },
+      variables: { 10: [v('xs', '[…]', 'list', 11)], 11: kids },
+    };
+    const snap = await captureSnapshot(fakeClient(s), base({ identityProbe: false }));
+    const o = snap.objects['ref:11@5'];
+    expect(o?.fields).toHaveLength(12);
+    expect(o?.totalFields).toBe(13);
+    expect(o?.truncated).toBe(true);
+    expect(snap.stats.truncated).toBe(true);
+  });
+
+  it('uses indexedVariables + namedVariables when larger than what came back; ignores bad counts', async () => {
+    const s = listSession(3, { indexedVariables: 100, namedVariables: 2 });
+    const snap = await captureSnapshot(fakeClient(s), base({ identityProbe: false }));
+    const o = snap.objects['ref:11@5'];
+    expect(o?.fields).toHaveLength(3);
+    expect(o?.totalFields).toBe(102);
+    expect(o?.truncated).toBe(true);
+    expect(snap.stats.truncated).toBe(true);
+
+    for (const extra of [
+      { indexedVariables: 'many' },
+      { indexedVariables: -5, namedVariables: NaN },
+      { indexedVariables: 3 },
+    ]) {
+      const ok = await captureSnapshot(fakeClient(listSession(3, extra)), base({ identityProbe: false }));
+      expect(ok.objects['ref:11@5']?.totalFields).toBeUndefined();
+      expect(ok.objects['ref:11@5']?.truncated).toBe(false);
+    }
   });
 });
