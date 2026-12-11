@@ -2,12 +2,18 @@
   "name": "runsight",
   "displayName": "Runsight",
   "description": "See your program run: while you debug, Runsight draws your call stack and objects beside the code and animates what each step changes.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "runsight-local",
   "private": true,
   "license": "UNLICENSED",
   "engines": {
     "vscode": "^1.140.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Runsight only acts during a debug session, which VS Code itself blocks in Restricted Mode; the panel reads nothing from the workspace."
+    }
   },
   "categories": [
     "Debuggers",
