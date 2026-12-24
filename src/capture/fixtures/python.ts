@@ -83,10 +83,14 @@ export function pythonSession(): FakeSession {
       43: [v('value', '4', 'int', 0), v('next', 'None', 'NoneType')],
     },
     evaluate: (expression) => {
-      const m = /^id\((.*)\)$/.exec(expression);
-      const id = m && m[1] !== undefined ? PY_IDS[m[1]] : undefined;
-      if (id === undefined) throw new Error('NameError');
-      return id;
+      const one = (part: string): string => {
+        const m = /^id\((.*)\)$/.exec(part);
+        const id = m && m[1] !== undefined ? PY_IDS[m[1]] : undefined;
+        if (id === undefined) throw new Error('NameError');
+        return id;
+      };
+      const list = /^\[(.*)\]$/.exec(expression);
+      return list && list[1] !== undefined ? `[${list[1].split(', ').map(one).join(', ')}]` : one(expression);
     },
   };
 }

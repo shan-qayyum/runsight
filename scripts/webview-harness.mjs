@@ -62,8 +62,9 @@ const stub = `
   var steps = JSON.parse(document.getElementById('steps-data').textContent);
   function send(i) { window.dispatchEvent(new MessageEvent('message', { data: steps[i] })); }
   window.__sent = [];
+  var state;
   window.acquireVsCodeApi = function () {
-    return { postMessage: function (m) {
+    return { getState: function () { return state; }, setState: function (s) { state = s; }, postMessage: function (m) {
       window.__sent.push(m);
       if (m.type === 'ready') setTimeout(function () { send(steps.length - 1); }, 0);
       else if (m.type === 'goto' && steps[m.index]) send(m.index);

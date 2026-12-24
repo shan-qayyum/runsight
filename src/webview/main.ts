@@ -1,8 +1,16 @@
 import type { Diff, Field, FromWebview, Layout, LayoutBox, Snapshot, ToWebview } from '../core/types';
 import { LAYOUT } from '../core/types';
-import { aliasCounts, arrowPath, formatValue, gapLabel, stepLabel, truncationNote } from './model';
+import {
+  aliasCounts, arrowPath, fitScale, formatValue, gapLabel, objectLabels, parseZoom, stepLabel, stepZoom,
+  truncationNote, wirePlan,
+} from './model';
+import type { Arrow, Zoom } from './model';
 
-declare function acquireVsCodeApi(): { postMessage(message: FromWebview): void };
+declare function acquireVsCodeApi(): {
+  postMessage(message: FromWebview): void;
+  getState(): unknown;
+  setState(state: { zoom: Zoom }): void;
+};
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const SETTLE_MS = 480;
@@ -19,12 +27,6 @@ interface BoxState {
   frameIndex: number;
 }
 
-interface Edge {
-  from: LayoutBox;
-  row: number;
-  to: string;
-}
-
 const vscode = acquireVsCodeApi();
 
 function must<T extends HTMLElement>(id: string): T {
@@ -34,6 +36,10 @@ function must<T extends HTMLElement>(id: string): T {
 }
 
 const stage = must<HTMLDivElement>('stage');
+const sizer = must<HTMLDivElement>('sizer');
+const scroller = must<HTMLDivElement>('scroller');
+const fitBtn = must<HTMLButtonElement>('fit');
+const actualBtn = must<HTMLButtonElement>('actual');
 const wires = document.getElementById('wires') as unknown as SVGSVGElement;
 const stepEl = must<HTMLSpanElement>('step');
 const pillEl = must<HTMLSpanElement>('pill');
@@ -44,11 +50,14 @@ const messageEl = must<HTMLDivElement>('message');
 const noteEl = must<HTMLElement>('note');
 
 const boxes = new Map<string, BoxState>();
-let edges: Edge[] = [];
+let arrows: Arrow[] = [];
 let layoutById = new Map<string, LayoutBox>();
 let wireTimer: number | undefined;
 let currentIndex = -1;
 let currentTotal = 0;
+let zoom: Zoom = parseZoom(vscode.getState());
+let scale = 1;
+let layoutSize = { width: 0, height: 0 };
 
 const reducedMotion = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -67,10 +76,14 @@ function nextFrame(fn: () => void): void {
   requestAnimationFrame(() => requestAnimationFrame(fn));
 }
 
-function rowEl(field: Field, changed: boolean): HTMLElement {
+function rowEl(field: Field, changed: boolean, chip?: string): HTMLElement {
   const row = h('div', changed ? 'row changed' : 'row');
   row.appendChild(h('span', 'k', field.name));
-  if (field.to !== undefined) {
+  if (chip !== undefined) {
+    const c = h('span', 'chip', chip);
+    c.title = chip;
+    row.appendChild(c);
+  } else if (field.to !== undefined) {
     row.appendChild(h('span', 'dot'));
   } else {
     const v = h('span', 'v', formatValue(field.value ?? '', VALUE_MAX));
@@ -167,12 +180,15 @@ function removeBox(id: string, state: BoxState): void {
 
 function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): void {
   layoutById = new Map(layout.boxes.map((b) => [b.id, b]));
-  stage.style.width = `${Math.max(layout.width, 1)}px`;
-  stage.style.height = `${Math.max(layout.height, 1)}px`;
+  layoutSize = { width: Math.max(layout.width, 1), height: Math.max(layout.height, 1) };
+  stage.style.width = `${layoutSize.width}px`;
+  stage.style.height = `${layoutSize.height}px`;
+  applyZoom();
+  const labels = objectLabels(snapshot, layout);
+  const plan = wirePlan(snapshot, layout);
   const aliases = aliasCounts(snapshot);
   const created = new Set(diff?.created ?? []);
   const alive = new Set<string>();
-  const nextEdges: Edge[] = [];
   const frameCount = snapshot.frames.length;
 
   for (const frame of snapshot.frames) {
@@ -183,10 +199,8 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
     const state = upsert(id, 'frame', true, lb, frame.index);
     state.el.classList.toggle('top', frame.index === 0);
     const changedNames = new Set(diff?.changedLocals[frame.index] ?? []);
-    const rows = frame.locals.map((local, i) => {
-      if (local.to !== undefined) nextEdges.push({ from: lb, row: i, to: local.to });
-      return rowEl(local, changedNames.has(local.name));
-    });
+    const chips = plan.chips[id];
+    const rows = frame.locals.map((local, i) => rowEl(local, changedNames.has(local.name), chips?.[i]));
     fillBox(state, frame.name, `${frame.name}, line ${frame.line}`, [{ cls: 'cut', text: `line ${frame.line}` }], rows);
     state.el.setAttribute('aria-label', `Go to ${frame.name}, line ${frame.line}`);
   }
@@ -213,14 +227,11 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
     const names = aliases[lb.id] ?? 0;
     if (names > 1) tags.push({ cls: 'alias', text: `${names} names` });
     if (obj.truncated) tags.push({ cls: 'cut', text: 'cut' });
-    const rows = obj.fields.map((field, i) => {
-      if (field.to !== undefined) nextEdges.push({ from: lb, row: i, to: field.to });
-      return rowEl(field, changedNames.has(field.name));
-    });
+    const rows = obj.fields.map((field) => rowEl(field, changedNames.has(field.name)));
     if (obj.totalFields !== undefined && obj.totalFields > obj.fields.length) {
       rows.push(h('div', 'row more', `… ${obj.totalFields - obj.fields.length} more`));
     }
-    fillBox(state, obj.type, obj.summary, tags, rows);
+    fillBox(state, labels[lb.id] ?? obj.type, obj.summary, tags, rows);
     state.el.title = obj.stable ? '' : 'Not tracked between steps: the debugger could not tell if this is the same object as before.';
     if (changedNames.size > 0) flash(state.el);
   }
@@ -229,7 +240,7 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
     if (!alive.has(id)) removeBox(id, state);
   }
 
-  edges = nextEdges;
+  arrows = plan.arrows;
   noteEl.textContent = truncationNote(snapshot);
   scheduleWires();
 }
@@ -259,11 +270,13 @@ function drawWires(): void {
   defs.appendChild(marker);
   wires.appendChild(defs);
 
-  for (const edge of edges) {
-    const target = layoutById.get(edge.to);
-    if (!target) continue;
-    const x1 = edge.from.x + edge.from.w;
-    const y1 = edge.from.y + LAYOUT.headerH + LAYOUT.rowH * edge.row + LAYOUT.rowH / 2;
+  // All coordinates are unscaled stage coordinates: the SVG is inside the stage and is scaled with it.
+  for (const arrow of arrows) {
+    const source = layoutById.get(arrow.from);
+    const target = layoutById.get(arrow.to);
+    if (!source || !target) continue;
+    const x1 = source.x + source.w;
+    const y1 = source.y + LAYOUT.headerH + LAYOUT.rowH * arrow.row + LAYOUT.rowH / 2;
     const forward = target.x >= x1;
     const x2 = forward ? target.x : target.x + target.w;
     const y2 = target.y + LAYOUT.headerH / 2;
@@ -274,6 +287,22 @@ function drawWires(): void {
     wires.appendChild(path);
   }
   wires.classList.remove('hidden');
+}
+
+/** Scales boxes and wires together; the sizer gives the scroller the scaled size. */
+function applyZoom(): void {
+  scale = zoom === 'fit' ? fitScale(scroller.clientWidth, layoutSize.width) : zoom;
+  stage.style.transform = scale === 1 ? '' : `scale(${scale})`;
+  sizer.style.width = `${Math.floor(layoutSize.width * scale)}px`;
+  sizer.style.height = `${Math.floor(layoutSize.height * scale)}px`;
+  fitBtn.setAttribute('aria-pressed', String(zoom === 'fit'));
+  actualBtn.setAttribute('aria-pressed', String(zoom === 1));
+}
+
+function setZoom(next: Zoom): void {
+  zoom = next;
+  vscode.setState({ zoom });
+  applyZoom();
 }
 
 function updateHeader(index: number, total: number): void {
@@ -325,8 +354,19 @@ backBtn.addEventListener('click', () => post({ type: 'goto', index: Math.max(0, 
 forwardBtn.addEventListener('click', () => post({ type: 'goto', index: Math.min(currentTotal - 1, currentIndex + 1) }));
 liveBtn.addEventListener('click', () => post({ type: 'goto', index: currentTotal - 1 }));
 
+fitBtn.addEventListener('click', () => setZoom('fit'));
+actualBtn.addEventListener('click', () => setZoom(1));
+new ResizeObserver(() => applyZoom()).observe(scroller);
+
 document.addEventListener('keydown', (e: KeyboardEvent) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || currentTotal === 0) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  // Zoom keys come before the Shift check: "+" needs Shift on many keyboards.
+  if (e.key === '+' || e.key === '-' || e.key === '0') {
+    e.preventDefault();
+    setZoom(e.key === '0' ? 'fit' : stepZoom(scale, e.key === '+' ? 1 : -1));
+    return;
+  }
+  if (e.shiftKey || currentTotal === 0) return;
   if (e.key === 'ArrowLeft' && currentIndex > 0) {
     e.preventDefault();
     post({ type: 'goto', index: currentIndex - 1 });
@@ -339,5 +379,6 @@ document.addEventListener('keydown', (e: KeyboardEvent) => {
   }
 });
 
+applyZoom();
 updateHeader(-1, 0);
 post({ type: 'ready' });

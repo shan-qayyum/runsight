@@ -9,11 +9,13 @@ import {
 } from './dap';
 import type { DapClient, StackFrame, Variable } from './dap';
 import { isGlobalThis, isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
-import { identityExpression, parseIdentity } from './probes';
+import { batchIdentityExpression, identityExpression, parseIdentity, parseIdentityBatch } from './probes';
 
 /** Outer-frame search: window size and the most extra stackTrace requests it may make. */
 const OUTER_WINDOW = 20;
 const MAX_OUTER_REQUESTS = 3;
+/** Most values asked about in one batched identity probe. */
+const PROBE_BATCH_SIZE = 25;
 
 export class CaptureError extends Error {
   constructor(message: string) {
@@ -144,7 +146,12 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
   }
   if (hiddenFrames !== undefined || unfetched > 0) truncated = true;
 
+  // Identities answered by a batch, by variablesReference (null = the program said it has none).
+  const probed = new Map<number, string | null>();
+
   const probeKey = async (v: Variable, frameId: number): Promise<string | null> => {
+    const batched = probed.get(v.variablesReference);
+    if (batched !== undefined) return batched;
     // Never probe a lazy value: re-evaluating its path could run a getter in the user's program.
     if (!opts.identityProbe || !v.evaluateName || v.lazy === true) return null;
     const expression = identityExpression(opts.sessionType, v.evaluateName);
@@ -157,6 +164,39 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     if (id === null) return null;
     probeHits += 1;
     return id;
+  };
+
+  /**
+   * Probes a group of sibling values with one request per batch, before they are visited one by one.
+   * Anything not answered here (a group of one, a failed or unparsable batch) is left to `probeKey`.
+   */
+  const probeBatch = async (vars: Variable[], frameId: number): Promise<void> => {
+    if (!opts.identityProbe) return;
+    const seen = new Set<number>();
+    const wanted: { ref: number; name: string }[] = [];
+    for (const v of vars) {
+      const ref = v.variablesReference;
+      // The first sighting of a reference decides, as it does when visiting one by one.
+      if (ref <= 0 || seen.has(ref) || keyByRef.has(ref) || probed.has(ref)) continue;
+      seen.add(ref);
+      if (!v.evaluateName || v.lazy === true || identityExpression(opts.sessionType, v.evaluateName) === null) continue;
+      wanted.push({ ref, name: v.evaluateName });
+    }
+    for (let start = 0; start < wanted.length; start += PROBE_BATCH_SIZE) {
+      const batch = wanted.slice(start, start + PROBE_BATCH_SIZE);
+      if (batch.length < 2) continue;
+      const expression = batchIdentityExpression(opts.sessionType, batch.map((w) => w.name));
+      if (expression === null || !budgetOk()) return;
+      const result = parseEvaluateResult(await safe('evaluate', { expression, frameId, context: 'watch' }));
+      const ids = result === null ? null : parseIdentityBatch(result, batch.length);
+      if (ids === null) continue;
+      batch.forEach((w, i) => {
+        const id = ids[i] ?? null;
+        probed.set(w.ref, id);
+        probes += 1;
+        if (id !== null) probeHits += 1;
+      });
+    }
   };
 
   const plainField = (v: Variable): Field => {
@@ -185,6 +225,10 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
       node.totalFields = totalFields;
       node.truncated = true;
       truncated = true;
+    }
+    // Children at or past the depth limit are never probed.
+    if (depth + 1 < maxDepth) {
+      await probeBatch(used.filter((k) => k.variablesReference > 0).slice(0, lim.maxExpandedChildren), frameId);
     }
     let expandedChildren = 0;
     for (const k of used) {
@@ -248,18 +292,19 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
 
     if (!budgetOk()) continue;
     const scopes = pickLocalScopes(parseScopes(await safe('scopes', { frameId: f.id })));
+    // All of the frame's locals are read first, so that they can be probed together.
+    const locals: Variable[] = [];
     for (const scope of scopes) {
       if (scope.variablesReference <= 0) continue;
       if (!budgetOk()) break;
       const body = await safe('variables', { variablesReference: scope.variablesReference });
       if (body === undefined) continue;
-      for (const v of parseVariables(body)) {
-        if (isHiddenVariable(v) || isGlobalThis(v)) continue;
-        // The paused frame gets the full depth; outer frames only a summary-level view, to keep each step fast.
-        const frameDepth = frames.length === 1 ? lim.maxDepth : Math.min(lim.maxDepth, lim.outerFrameDepth);
-        view.locals.push(await toField(v, f.id, 0, frameDepth));
-      }
+      locals.push(...parseVariables(body).filter((v) => !isHiddenVariable(v) && !isGlobalThis(v)));
     }
+    // The paused frame gets the full depth; outer frames only a summary-level view, to keep each step fast.
+    const frameDepth = frames.length === 1 ? lim.maxDepth : Math.min(lim.maxDepth, lim.outerFrameDepth);
+    if (frameDepth > 0) await probeBatch(locals, f.id);
+    for (const v of locals) view.locals.push(await toField(v, f.id, 0, frameDepth));
   }
 
   return {

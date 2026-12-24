@@ -85,7 +85,8 @@ describe('python-shaped session', () => {
     await captureSnapshot(client, base());
     expect(client.calls[0]).toEqual({ command: 'stackTrace', args: { threadId: 1, startFrame: 0, levels: 24 } });
     const ev = client.calls.find((c) => c.command === 'evaluate');
-    expect(ev?.args).toMatchObject({ expression: 'id(lst)', frameId: 4, context: 'watch' });
+    // Batching changed this: the frame's locals are now asked about in one expression instead of one each.
+    expect(ev?.args).toMatchObject({ expression: '[id(lst), id(d), id(n1), id(alias)]', frameId: 4, context: 'watch' });
   });
 
   it('without the probe uses unstable ref keys and sees no alias', async () => {

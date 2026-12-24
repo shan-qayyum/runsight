@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { Snapshot } from '../core/types';
-import { aliasCounts, arrowPath, formatValue, gapLabel, stepLabel, truncationNote } from './model';
+import { layoutSnapshot } from '../core/layout';
+import type { Field, ObjNode, Snapshot } from '../core/types';
+import {
+  aliasCounts, arrowPath, fitScale, formatValue, gapLabel, objectLabels, parseZoom, stepLabel, stepZoom,
+  truncationNote, wirePlan,
+} from './model';
 
 function snap(frames: Snapshot['frames']): Snapshot {
   return {
@@ -99,5 +103,116 @@ describe('truncationNote', () => {
   it('falls back to a generic sentence when only a budget was hit', () => {
     const s = { ...snap([]), stats: { ms: 0, requests: 0, truncated: true, probes: 0, probeHits: 0 } };
     expect(truncationNote(s)).toBe('Some of your program is not shown (the capture hit its limits).');
+  });
+});
+
+function obj(key: string, type: string, fields: Field[] = []): ObjNode {
+  return { key, type, summary: '', fields, truncated: false, stable: true };
+}
+
+function sharing(frameCount: number): Snapshot {
+  const frames = Array.from({ length: frameCount }, (_, i) => ({
+    index: i, name: 'depth', line: 1, locals: [{ name: 'n', value: `${i}` }, { name: 'trail', to: 'id:1' }],
+  }));
+  return { ...snap(frames), objects: { 'id:1': obj('id:1', 'list') } };
+}
+
+describe('objectLabels', () => {
+  it('numbers drawn objects in layout order', () => {
+    const s = {
+      ...snap([{ index: 0, name: 'f', line: 1, locals: [{ name: 'a', to: 'id:2' }, { name: 'b', to: 'id:1' }] }]),
+      objects: {
+        'id:1': obj('id:1', 'list'),
+        'id:2': obj('id:2', 'dict', [{ name: 'k', to: 'id:3' }]),
+        'id:3': obj('id:3', 'list'),
+        'id:9': obj('id:9', 'set'),
+      },
+    };
+    expect(objectLabels(s, layoutSnapshot(s))).toEqual({ 'id:2': 'dict #1', 'id:1': 'list #2', 'id:3': 'list #3' });
+  });
+  it('is empty without objects', () => {
+    expect(objectLabels(snap([]), layoutSnapshot(snap([])))).toEqual({});
+  });
+});
+
+describe('wirePlan', () => {
+  it('draws one arrow and seven chips when 8 frames share one list', () => {
+    const s = sharing(8);
+    const plan = wirePlan(s, layoutSnapshot(s));
+    expect(plan.arrows).toEqual([{ from: 'frame:7', row: 1, to: 'id:1' }]);
+    const chips = Object.entries(plan.chips);
+    expect(chips).toHaveLength(7);
+    expect(plan.chips['frame:7']).toBeUndefined();
+    for (const [, rows] of chips) expect(rows).toEqual({ 1: '→ list #1' });
+  });
+  it('keeps both arrows when only 2 rows share an object', () => {
+    const s = sharing(2);
+    const plan = wirePlan(s, layoutSnapshot(s));
+    expect(plan.arrows).toHaveLength(2);
+    expect(plan.chips).toEqual({});
+  });
+  it('counts rows, not frames, and keeps the first row of the innermost frame', () => {
+    const s = {
+      ...snap([{ index: 0, name: 'f', line: 1, locals: [{ name: 'a', to: 'id:1' }, { name: 'b', to: 'id:1' }, { name: 'c', to: 'id:1' }] }]),
+      objects: { 'id:1': obj('id:1', 'list') },
+    };
+    const plan = wirePlan(s, layoutSnapshot(s));
+    expect(plan.arrows).toEqual([{ from: 'frame:0', row: 0, to: 'id:1' }]);
+    expect(plan.chips).toEqual({ 'frame:0': { 1: '→ list #1', 2: '→ list #1' } });
+  });
+  it('leaves object fields unaffected', () => {
+    const base = sharing(3);
+    const s = {
+      ...base,
+      objects: {
+        'id:1': obj('id:1', 'list', [{ name: '0', to: 'id:2' }, { name: '1', to: 'id:2' }, { name: '2', to: 'id:2' }]),
+        'id:2': obj('id:2', 'dict', [{ name: 'back', to: 'id:1' }]),
+      },
+    };
+    const plan = wirePlan(s, layoutSnapshot(s));
+    expect(plan.arrows.filter((a) => a.from === 'id:1')).toHaveLength(3);
+    expect(plan.arrows.filter((a) => a.from === 'id:2')).toEqual([{ from: 'id:2', row: 0, to: 'id:1' }]);
+    expect(Object.keys(plan.chips)).toHaveLength(2);
+  });
+  it('ignores references to objects that are not drawn', () => {
+    const s = snap([{ index: 0, name: 'f', line: 1, locals: [{ name: 'a', to: 'id:404' }] }]);
+    expect(wirePlan(s, layoutSnapshot(s))).toEqual({ arrows: [], chips: {} });
+  });
+});
+
+describe('fitScale', () => {
+  it('shrinks to the panel width', () => expect(fitScale(600, 800)).toBe(0.75));
+  it('never goes above 100%', () => expect(fitScale(900, 500)).toBe(1));
+  it('never goes below 55%', () => expect(fitScale(300, 1176)).toBe(0.55));
+  it('rounds down so the result never overflows', () => {
+    expect(fitScale(585, 716) * 716).toBeLessThanOrEqual(585);
+  });
+  it('is 100% when a size is unknown', () => {
+    expect(fitScale(0, 716)).toBe(1);
+    expect(fitScale(600, 0)).toBe(1);
+  });
+});
+
+describe('stepZoom', () => {
+  it('steps by 10%', () => {
+    expect(stepZoom(0.75, 1)).toBe(0.85);
+    expect(stepZoom(0.75, -1)).toBe(0.65);
+  });
+  it('stays within 55-100%', () => {
+    expect(stepZoom(0.95, 1)).toBe(1);
+    expect(stepZoom(0.6, -1)).toBe(0.55);
+  });
+});
+
+describe('parseZoom', () => {
+  it('restores a stored choice', () => {
+    expect(parseZoom({ zoom: 1 })).toBe(1);
+    expect(parseZoom({ zoom: 'fit' })).toBe('fit');
+    expect(parseZoom({ zoom: 0.7 })).toBe(0.7);
+  });
+  it('falls back to Fit for anything else and clamps numbers', () => {
+    for (const bad of [undefined, null, 3, {}, { zoom: 'big' }, { zoom: Number.NaN }]) expect(parseZoom(bad)).toBe('fit');
+    expect(parseZoom({ zoom: 7 })).toBe(1);
+    expect(parseZoom({ zoom: 0.1 })).toBe(0.55);
   });
 });

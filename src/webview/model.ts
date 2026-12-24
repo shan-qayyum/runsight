@@ -1,5 +1,5 @@
 import { CAPTURE_LIMITS } from '../core/types';
-import type { ObjectKey, Snapshot } from '../core/types';
+import type { Layout, ObjectKey, Snapshot } from '../core/types';
 
 /** How many frame locals (across all frames) point at each object. Objects nobody points at are absent. */
 export function aliasCounts(snapshot: Snapshot): Record<ObjectKey, number> {
@@ -67,4 +67,94 @@ export function truncationNote(snapshot: Snapshot): string {
   if (parts.length > 0) return `${parts[0]}${extras.length > 0 ? `; ${extras[0]}` : ''}.`;
   if (extras.length > 0) return `${(extras[0] as string).charAt(0).toUpperCase()}${(extras[0] as string).slice(1)}.`;
   return 'Some of your program is not shown (the capture hit its limits).';
+}
+
+/** Short label per drawn object, e.g. "list #1", numbered in one sequence in layout order. */
+export function objectLabels(snapshot: Snapshot, layout: Layout): Record<ObjectKey, string> {
+  const labels: Record<ObjectKey, string> = {};
+  let n = 0;
+  for (const box of layout.boxes) {
+    const obj = box.kind === 'object' ? snapshot.objects[box.id] : undefined;
+    if (obj) labels[box.id] = `${obj.type} #${++n}`;
+  }
+  return labels;
+}
+
+export interface Arrow {
+  /** Box id of the source (frame or object). */
+  from: string;
+  /** Row index within the source box. */
+  row: number;
+  to: ObjectKey;
+}
+
+export interface WirePlan {
+  arrows: Arrow[];
+  /** Box id -> row index -> chip text, for rows that show a chip instead of a dot and an arrow. */
+  chips: Record<string, Record<number, string>>;
+}
+
+/** An object pointed at by more frame rows than this gets one arrow; the other rows get chips. */
+const MAX_FRAME_ARROWS = 2;
+
+/** Which arrows to draw and which frame rows show a chip. Rows inside objects always keep their arrows. */
+export function wirePlan(snapshot: Snapshot, layout: Layout): WirePlan {
+  const labels = objectLabels(snapshot, layout);
+  const drawn = new Set(layout.boxes.map((b) => b.id));
+  // Innermost frame first, locals in order.
+  const frameRefs: Arrow[] = [];
+  for (const frame of snapshot.frames) {
+    const from = `frame:${snapshot.frames.length - 1 - frame.index}`;
+    if (!drawn.has(from)) continue;
+    frame.locals.forEach((local, row) => {
+      if (local.to !== undefined && labels[local.to] !== undefined) frameRefs.push({ from, row, to: local.to });
+    });
+  }
+  const counts: Record<ObjectKey, number> = {};
+  for (const ref of frameRefs) counts[ref.to] = (counts[ref.to] ?? 0) + 1;
+
+  const plan: WirePlan = { arrows: [], chips: {} };
+  const wired = new Set<ObjectKey>();
+  for (const ref of frameRefs) {
+    if ((counts[ref.to] ?? 0) > MAX_FRAME_ARROWS && wired.has(ref.to)) {
+      (plan.chips[ref.from] ??= {})[ref.row] = `→ ${labels[ref.to]}`;
+    } else {
+      plan.arrows.push(ref);
+      wired.add(ref.to);
+    }
+  }
+  for (const box of layout.boxes) {
+    if (box.kind !== 'object') continue;
+    snapshot.objects[box.id]?.fields.forEach((field, row) => {
+      if (field.to !== undefined && labels[field.to] !== undefined) plan.arrows.push({ from: box.id, row, to: field.to });
+    });
+  }
+  return plan;
+}
+
+/** 'fit' follows the panel width; a number is a fixed scale chosen by the user. */
+export type Zoom = 'fit' | number;
+
+export const MIN_SCALE = 0.55;
+export const MAX_SCALE = 1;
+const ZOOM_STEP = 0.1;
+
+const clampScale = (n: number): number => Math.min(MAX_SCALE, Math.max(MIN_SCALE, n));
+
+/** Scale at which `layoutWidth` fits `panelWidth`, within 55-100%. Rounded down so it never overflows. */
+export function fitScale(panelWidth: number, layoutWidth: number): number {
+  if (panelWidth <= 0 || layoutWidth <= 0) return MAX_SCALE;
+  return clampScale(Math.floor((panelWidth / layoutWidth) * 1000) / 1000);
+}
+
+/** One 10% step from the current scale, within 55-100%. */
+export function stepZoom(scale: number, direction: 1 | -1): number {
+  return clampScale(Math.round((scale + direction * ZOOM_STEP) * 1000) / 1000);
+}
+
+/** Reads the choice back from `vscode.getState()`, which is untrusted: anything unexpected means Fit. */
+export function parseZoom(state: unknown): Zoom {
+  if (typeof state !== 'object' || state === null || !('zoom' in state)) return 'fit';
+  const zoom = state.zoom;
+  return typeof zoom === 'number' && Number.isFinite(zoom) ? clampScale(zoom) : 'fit';
 }

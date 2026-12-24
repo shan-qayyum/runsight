@@ -39,9 +39,12 @@ button { font: inherit; color: var(--vscode-button-secondaryForeground, var(--rs
 button:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground, transparent); border-color: var(--rs-focus); }
 button:focus-visible { outline: 1px solid var(--rs-focus); outline-offset: 1px; }
 button:disabled { opacity: .45; cursor: default; }
+button[aria-pressed="true"] { border-color: var(--rs-focus); box-shadow: inset 0 0 0 1px var(--rs-focus); }
+.zoom { display: flex; gap: 4px; }
 main { position: relative; flex: 1; min-height: 0; }
-#scroller { position: absolute; inset: 0; overflow: auto; }
-#stage { position: relative; transition: opacity .2s; }
+#scroller { position: absolute; inset: 0; overflow: auto; scrollbar-gutter: stable; }
+#sizer { position: relative; }
+#stage { position: absolute; left: 0; top: 0; transform-origin: 0 0; transition: opacity .2s; }
 #stage.dim { opacity: .35; }
 #wires { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; transition: opacity .2s; }
 #wires.hidden { opacity: 0; }
@@ -69,6 +72,7 @@ main { position: relative; flex: 1; min-height: 0; }
 .row .k { color: var(--rs-dim); flex: none; }
 .row .v { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--rs-arrow); flex: none; }
+.chip { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 1px 6px; border: 1px solid var(--rs-arrow); border-radius: 999px; font: 11px/1.2 var(--rs-font); color: var(--rs-fg); }
 .empty { color: var(--rs-dim); padding: 0 8px; height: 19px; display: flex; align-items: center; font-style: italic; }
 #message { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; font-size: 14px; color: var(--rs-fg); pointer-events: none; }
 #message[hidden] { display: none; }
@@ -102,12 +106,16 @@ export function webviewHtml(opts: WebviewHtmlOptions): string {
   <span id="step"></span>
   <span id="pill">Live</span>
   <span class="spacer"></span>
+  <span class="zoom" role="group" aria-label="Zoom">
+    <button id="fit" type="button" title="Fit the picture to the panel (0); + and - zoom" aria-pressed="true">Fit</button>
+    <button id="actual" type="button" title="Actual size" aria-pressed="false">100%</button>
+  </span>
   <button id="back" type="button" title="Previous pause (Left arrow)">Back</button>
   <button id="forward" type="button" title="Next pause (Right arrow)">Forward</button>
   <button id="live" type="button" title="Jump to the latest pause (End)">Live</button>
 </header>
 <main>
-  <div id="scroller"><div id="stage"><svg id="wires" aria-hidden="true"></svg></div></div>
+  <div id="scroller"><div id="sizer"><div id="stage"><svg id="wires" aria-hidden="true"></svg></div></div></div>
   <div id="message" role="status" aria-live="polite">Pause the debugger to see your program.</div>
 </main>
 <footer id="note"></footer>

@@ -16,12 +16,13 @@ const JS_TYPES = new Set([
  */
 function jsIdentity(evaluateName: string): string {
   return (
-    '(() => { try { const o = (' +
+    // Internal names carry a __rs_ prefix: a short name like `o` would shadow the user's own variable `o`.
+    '(() => { try { const __rs_o = (' +
     evaluateName +
-    '); if (o === null || (typeof o !== \'object\' && typeof o !== \'function\')) return -1; ' +
-    'const g = globalThis; const s = g.__runsight || (g.__runsight = { m: new WeakMap(), n: 0 }); ' +
-    'let i = s.m.get(o); if (i === undefined) { i = ++s.n; s.m.set(o, i); } return i; ' +
-    '} catch (e) { return -1; } })()'
+    '); if (__rs_o === null || (typeof __rs_o !== \'object\' && typeof __rs_o !== \'function\')) return -1; ' +
+    'const __rs_g = globalThis; const __rs_s = __rs_g.__runsight || (__rs_g.__runsight = { m: new WeakMap(), n: 0 }); ' +
+    'let __rs_i = __rs_s.m.get(__rs_o); if (__rs_i === undefined) { __rs_i = ++__rs_s.n; __rs_s.m.set(__rs_o, __rs_i); } return __rs_i; ' +
+    '} catch (__rs_e) { return -1; } })()'
   );
 }
 
@@ -31,6 +32,42 @@ export function identityExpression(sessionType: string, evaluateName: string): s
   if (PYTHON_TYPES.has(sessionType)) return `id(${name})`;
   if (JS_TYPES.has(sessionType)) return jsIdentity(name);
   return null;
+}
+
+/**
+ * One `evaluate` for several values: a list of the single-value probes, in the order given.
+ * Python raises for the whole list when one name is bad; each JS element guards itself.
+ */
+export function batchIdentityExpression(sessionType: string, evaluateNames: readonly string[]): string | null {
+  const parts: string[] = [];
+  for (const name of evaluateNames) {
+    const part = identityExpression(sessionType, name);
+    if (part === null) return null;
+    parts.push(part);
+  }
+  if (parts.length === 0) return null;
+  const list = `[${parts.join(', ')}]`;
+  return PYTHON_TYPES.has(sessionType) ? list : `JSON.stringify(${list})`;
+}
+
+/**
+ * The adapter's display of the batch result: a bracketed list, possibly shown as a quoted string.
+ * All or nothing, so that an identity can never land on the wrong value: null unless there are exactly
+ * `expectedCount` integers. A `-1` element is null for that element only.
+ */
+export function parseIdentityBatch(result: string, expectedCount: number): (string | null)[] | null {
+  let t = result.trim();
+  const quote = t[0];
+  if (quote === '"' || quote === "'") {
+    if (t.length < 2 || !t.endsWith(quote)) return null;
+    t = t.slice(1, -1).trim();
+  }
+  if (!t.startsWith('[') || !t.endsWith(']')) return null;
+  const inner = t.slice(1, -1).trim();
+  const items = inner === '' ? [] : inner.split(',').map((item) => item.trim());
+  if (items.length !== expectedCount) return null;
+  if (!items.every((item) => /^[+-]?\d+$/.test(item))) return null;
+  return items.map(parseIdentity);
 }
 
 /** Accepts an optional sign and digits only; `-1`, empty or anything else gives null. */
