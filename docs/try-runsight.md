@@ -8,7 +8,7 @@ Nothing leaves your computer: no account, no network calls, no telemetry.
 
 1. Save the file `runsight-<version>.vsix` you were sent.
 2. In VS Code: open the Extensions view (Ctrl+Shift+X), click the `…` menu at the top of it, choose **Install from VSIX…**, and pick the file.
-3. For Python only: also install Microsoft's free **Python Debugger** extension (search "Python Debugger" in the Extensions view). JavaScript/TypeScript on Node needs nothing extra.
+3. For Python, also install Microsoft's free **Python Debugger** extension (search "Python Debugger" in the Extensions view). JavaScript needs only Node; TypeScript needs Node 22.18 or newer (Runsight checks and tells you).
 
 To remove it later: Extensions view → Runsight → Uninstall.
 

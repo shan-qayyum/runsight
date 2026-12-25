@@ -1,8 +1,8 @@
 {
   "name": "runsight",
   "displayName": "Runsight",
-  "description": "See your real program as a picture while you debug: the call stack, objects and arrows beside your code, with each step's changes. Python and JavaScript. One click to start.",
-  "version": "0.5.1",
+  "description": "See your real program as a picture while you debug: the call stack, objects and arrows beside your code, with each step's changes. Python, JavaScript and TypeScript. One click to start.",
+  "version": "0.6.0",
   "publisher": "runsight-local",
   "private": true,
   "license": "UNLICENSED",
@@ -36,7 +36,8 @@
     "objects",
     "learn",
     "python",
-    "javascript"
+    "javascript",
+    "typescript"
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
@@ -76,14 +77,14 @@
       "editor/title": [
         {
           "command": "runsight.drawFile",
-          "when": "resourceLangId == python || resourceLangId == javascript",
+          "when": "resourceLangId == python || resourceLangId == javascript || resourceLangId == typescript",
           "group": "navigation"
         }
       ],
       "commandPalette": [
         {
           "command": "runsight.drawFile",
-          "when": "resourceLangId == python || resourceLangId == javascript"
+          "when": "resourceLangId == python || resourceLangId == javascript || resourceLangId == typescript"
         }
       ]
     },

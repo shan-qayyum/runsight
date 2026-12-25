@@ -1,12 +1,12 @@
 # Runsight
 
-**See your real program as a picture while you debug it.** Runsight draws the call stack and the lists, dicts and objects beside your code, with arrows for what points where, and shows what each step changed. Python and JavaScript (Node).
+**See your real program as a picture while you debug it.** Runsight draws the call stack and the lists, dicts and objects beside your code, with arrows for what points where, and shows what each step changed. Python, JavaScript and TypeScript (Node).
 
 ![Runsight drawing a 41-call-deep recursion over 60 customer records, with the hidden calls and cut lists stated](media/readme/stress.png)
 
 ## Start in one click
 
-Open a Python or JavaScript file and click the **eye** button at the top right of the editor (or run **Runsight: Draw This File**). Runsight starts the debugger for that file and draws it at the first line; step with **F10** / **F11** and watch the picture change.
+Open a Python, JavaScript or TypeScript file and click the **eye** button at the top right of the editor (or run **Runsight: Draw This File**). Runsight starts the debugger for that file and draws it at the first line; step with **F10** / **F11** and watch the picture change.
 
 Want to start somewhere specific? Put a breakpoint on a line (**F9**) first; Runsight then runs to it. Any debug session you start yourself (F5, launch.json, tests) is drawn too.
 
@@ -31,6 +31,7 @@ So: for a tiny exercise, use whatever you like. For your own project, unfamiliar
 - VS Code 1.140 or newer.
 - Python: Microsoft's **Python Debugger** extension (`ms-python.debugpy`). Runsight points you to it if it is missing.
 - JavaScript: nothing extra (VS Code's built-in Node debugger). Node must be installed.
+- TypeScript (`.ts`): the same debugger, with Node running the file directly. That needs Node 22.18 or newer (on Node 23: 23.6 or newer); Runsight checks before it starts.
 
 ## Privacy
 
@@ -45,7 +46,8 @@ Nothing leaves your computer: no account, no network calls, no telemetry. To tel
 ## Known limits
 
 - Rewind covers the pauses you made, not every line the program ran.
-- Python and JavaScript on Node only. TypeScript compiled to JavaScript with source maps should work through the Node debugger but is not tested yet.
+- Python, JavaScript and TypeScript on Node only.
+- TypeScript is run by Node itself, so syntax Node cannot strip (`enum`, `namespace` with values, parameter properties, decorators) does not run that way, and neither does `.tsx`; `tsconfig.json` is not read. For such code, compile to JavaScript and draw that, or debug with your own launch configuration and source maps (not tested with Runsight yet).
 - At "Fit" on a narrow panel the text gets small; use **100%** or widen the panel.
 - Only what the debugger exposes can be drawn.
 - JavaScript only pauses on an uncaught error if you turn on the Node debugger's exception breakpoints (Run and Debug view → Breakpoints → Uncaught Exceptions); Python pauses on its own.

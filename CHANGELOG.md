@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0 (2026-12-25)
+
+- **Draw This File works on TypeScript** (`.ts`): Node runs the file directly (type stripping), so no build step or launch.json. Runsight checks first that Node is new enough (22.18+, or 23.6+ on Node 23) and says what it found if not. The first-line pause skips interfaces, type aliases, `declare` and type-only imports.
+
 ## 0.5.1 (2026-12-25)
 
 - JavaScript frames from installed packages (`node_modules`) are left out, as Python's site-packages already were: a handler called by a library such as express is drawn without the library's own frames and their request/response internals.
