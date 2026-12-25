@@ -74,3 +74,72 @@ export function jsSet(): FakeSession {
     14: [v('name', "'pen'", 'string')],
   });
 }
+
+const method = (name: string, ref: number): Row =>
+  v(name, `<built-in method ${name} of dict object>`, 'builtin_function_or_method', ref);
+
+/**
+ * debugpy 2026.6.0, `{1: f, 'on_click': f, (1, 2): f, None: f, "it's": f, 2: 5}`. Keys whose repr is
+ * wrapped in single quotes stay in place; every other function value moves into "function variables",
+ * where rows have no evaluateName (pydevd builds none below a group).
+ */
+export function pyFunctionDict(type = 'dict'): FakeSession {
+  return oneFrame([v('d', '{…}', type, 11, 'd')], {
+    11: [
+      group('special variables', 90),
+      group('function variables', 12),
+      v("'on_click'", fn('f'), 'function', 30, "d['on_click']"),
+      v('2', '5', 'int', 0, 'd[2]'),
+      v('len()', '6', 'int', 0, 'len(d)'),
+    ],
+    12: [
+      method('clear', 40),
+      method('get', 41),
+      v('1', fn('f'), 'function', 31),
+      v('(1, 2)', fn('f'), 'function', 32),
+      v('None', fn('f'), 'function', 33),
+      v('"it\'s"', fn('f'), 'function', 34),
+    ],
+  });
+}
+
+/** `class Bag(list)` holding `[f1, 2]`: the same grouping as a list, under the subclass's type name. */
+export function pyListSubclass(): FakeSession {
+  return oneFrame([v('bag', '[…]', 'Bag', 11, 'bag')], {
+    11: [
+      group('function variables', 12),
+      v('1', '2', 'int', 0, 'bag[1]'),
+      v('len()', '2', 'int', 0, 'len(bag)'),
+    ],
+    12: [
+      method('append', 40),
+      v('extra', '<bound method Bag.extra of […]>', 'method', 41),
+      v('0', fn('f1'), 'function', 42),
+    ],
+  });
+}
+
+/**
+ * js-debug, a collection held in `reg` under any type name. `set` gives entries with only `value`.
+ * `reg` also has an ordinary field of its own.
+ */
+export function jsSubclass(type: string, set = false): FakeSession {
+  const wrap = (i: number, ref: number): Row =>
+    v(String(i), set ? 'Item' : `{"k${i}" => Item}`, 'Object', ref, `[...reg.entries()][${i}]`);
+  const entry = (i: number, ref: number): Row[] => {
+    const value = v('value', 'Item {…}', 'Item', ref, `[...reg.entries()][${i}][1]`);
+    return set ? [value] : [v('key', `'k${i}'`, 'string', 0, `[...reg.entries()][${i}][0]`), value];
+  };
+  const item = (i: number, ref: number): Row[] => [
+    v('tag', '{…}', 'Object', ref, `[...reg.entries()][${i}][1].tag`),
+  ];
+  return oneFrame([v('reg', `${type}(2)`, type, 11, 'reg')], {
+    11: [wrap(0, 12), wrap(1, 13), v('label', "'x'", 'string', 0, 'reg.label'), v('size', '2', 'number')],
+    12: entry(0, 14),
+    13: entry(1, 15),
+    14: item(0, 16),
+    15: item(1, 17),
+    16: [],
+    17: [],
+  });
+}

@@ -3,32 +3,58 @@ import type { Variable } from './dap';
 import { isHiddenChild } from './filters';
 
 /**
- * debugpy moves the function, method and class members of these containers out of the list into
- * group rows. Dicts keep theirs in place.
+ * debugpy moves every function and class value of a container into group rows (get_var_scope in
+ * pydevd_resolver.py), except dict entries whose key reads as a quoted string.
  */
-const PY_GROUPING_TYPES = new Set(['list', 'tuple', 'set', 'frozenset', 'deque']);
 const PY_GROUPS = new Set(['function variables', 'class variables']);
+const PY_BUILTIN_CONTAINERS = new Set([
+  'list', 'tuple', 'set', 'frozenset', 'deque', 'dict', 'defaultdict', 'OrderedDict', 'Counter',
+]);
+/** Dict keys whose repr looks like an attribute name. */
+const WORD_KEYS = new Set(['None', 'True', 'False', 'inf', 'nan']);
 
-/** An element is named by its index (sets: by a number); the groups also hold the container's methods. */
-const isElement = (v: Variable): boolean => /^-?\d+$/.test(v.name);
+/**
+ * Elements are named by index, set number or key repr; methods and attributes by a plain identifier.
+ * Rows below a group have no evaluateName, so for them the name is all there is.
+ */
+function isElement(v: Variable): boolean {
+  if (v.name === 'len()') return false;
+  return !/^[A-Za-z_]\w*$/.test(v.name) || WORD_KEYS.has(v.name) || v.evaluateName?.endsWith(']') === true;
+}
 
-/** The container's size when it lists fewer elements than that, else null. */
-export function pythonMissingFrom(type: string, raw: Variable[]): number | null {
-  if (!PY_GROUPING_TYPES.has(type)) return null;
+/** The container's size when it lists fewer elements than its len() says, else null. */
+export function pythonMissingFrom(raw: Variable[]): number | null {
   const size = Number(raw.find((v) => v.name === 'len()')?.value);
-  return Number.isInteger(size) && size > raw.filter(isElement).length ? size : null;
+  return Number.isInteger(size) && size > raw.filter((v) => !isHiddenChild(v) && isElement(v)).length ? size : null;
 }
 
 export function pythonGroups(raw: Variable[]): Variable[] {
   return raw.filter((v) => PY_GROUPS.has(v.name) && v.variablesReference > 0);
 }
 
-/** Puts the grouped elements back among the others, as text only, in index order (sets have none). */
-export function mergeGrouped(type: string, kids: Variable[], grouped: Variable[]): Variable[] {
-  const found = grouped.filter((v) => isElement(v) && !isHiddenChild(v)).map((v) => ({ ...v, variablesReference: 0 }));
+/** The elements among the rows of the groups, as text only: the groups also hold the container's methods. */
+export function groupedElements(rows: Variable[]): Variable[] {
+  return rows.filter((v) => !isHiddenChild(v) && isElement(v)).map((v) => ({ ...v, variablesReference: 0 }));
+}
+
+/** Puts the grouped elements back among the others: by index for a sequence, after them otherwise. */
+export function mergeGrouped(type: string, kids: Variable[], found: Variable[]): Variable[] {
+  if (found.length === 0) return kids;
   const elements = [...kids.filter(isElement), ...found];
-  if (type !== 'set' && type !== 'frozenset') elements.sort((a, b) => Number(a.name) - Number(b.name));
+  const indexes = elements.map((v) => (/^\d+$/.test(v.name) ? Number(v.name) : -1)).sort((a, b) => a - b);
+  // A list or tuple, or a subclass of one, names its elements 0 to n-1. Dicts keep the adapter's order.
+  if (!/dict|Counter/.test(type) && indexes.every((n, i) => n === i)) {
+    elements.sort((a, b) => Number(a.name) - Number(b.name));
+  }
   return [...elements, ...kids.filter((v) => !isElement(v))];
+}
+
+/**
+ * Whether elements still missing should be reported. Some other object with a len(), in which the
+ * groups held no elements at all, is not claimed to be incomplete.
+ */
+export function stillMissing(type: string, size: number, rows: Variable[], found: number): boolean {
+  return (PY_BUILTIN_CONTAINERS.has(type) || found > 0) && rows.filter(isElement).length < size;
 }
 
 const MAP_TYPES = new Set(['Map', 'WeakMap']);
@@ -44,19 +70,33 @@ export function weakEntriesRow(type: string, raw: Variable[]): Variable | null {
   return raw.find((v) => v.name === '[[Entries]]' && v.variablesReference > 0) ?? null;
 }
 
-export function isEntry(v: Variable): boolean {
-  return /^\d+$/.test(v.name) && v.variablesReference > 0;
+const isIndexed = (v: Variable): boolean => /^\d+$/.test(v.name) && v.variablesReference > 0;
+
+/** js-debug's wrapper around one entry, whatever the collection's type is called: `[...m.entries()][0]`. */
+export function isEntryWrapper(v: Variable): boolean {
+  return isIndexed(v) && /\.entries\(\)\]\[\d+\]$/.test(v.evaluateName ?? '');
+}
+
+/** Entry rows of an object: its wrappers, and every indexed row of an exact Map or Set. */
+export function isEntry(type: string, v: Variable): boolean {
+  return isEntryWrapper(v) || (isJsCollection(type) && isIndexed(v));
+}
+
+/** The `[...m.entries()]` part that every expression reached through a wrapper starts with. */
+export function entriesExpression(wrapper: Variable): string | null {
+  const m = /^(.*\.entries\(\)\])\[\d+\]$/.exec(wrapper.evaluateName ?? '');
+  return m?.[1] ?? null;
 }
 
 /**
  * The one row that stands for a js-debug entry: the entry's `value`, named by the key's display text
- * (Map) or the entry's index (Set). Null when the entry does not have exactly the expected children.
+ * (Map) or the entry's index (Set, which has no `key`). Null when the entry has other children.
  */
-export function entryRow(type: string, entry: Variable, children: Variable[], maxName: number): Variable | null {
+export function entryRow(entry: Variable, children: Variable[], maxName: number): Variable | null {
   const parts = children.filter((c) => !isHiddenChild(c));
   const value = parts.find((c) => c.name === 'value');
   if (value === undefined) return null;
-  if (SET_TYPES.has(type)) return parts.length === 1 ? { ...value, name: entry.name } : null;
+  if (parts.length === 1) return { ...value, name: entry.name };
   const key = parts.find((c) => c.name === 'key');
   if (key === undefined || parts.length !== 2) return null;
   const name = key.value.length > maxName ? key.value.slice(0, maxName - 1) + '…' : key.value;

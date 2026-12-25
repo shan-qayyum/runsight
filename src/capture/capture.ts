@@ -2,12 +2,16 @@ import { CAPTURE_LIMITS } from '../core/types';
 import type { Field, FrameView, ObjNode, ObjectKey, Snapshot } from '../core/types';
 import {
   closedEntry,
+  entriesExpression,
   entryRow,
+  groupedElements,
   isEntry,
+  isEntryWrapper,
   isJsCollection,
   mergeGrouped,
   pythonGroups,
   pythonMissingFrom,
+  stillMissing,
   uniqueName,
   weakEntriesRow,
 } from './containers';
@@ -182,12 +186,25 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
   // Identities answered by a batch, by variablesReference (null = the program said it has none).
   const probed = new Map<number, string | null>();
 
+  // Expressions through a subclass's entries() call the program's own method, which may build new
+  // objects each time: nothing reached that way is probed.
+  const untrusted = new Set<string>();
+
+  /** The expression that may be re-evaluated to identify this value, or null when none may. */
+  const probeName = (v: Variable): string | null => {
+    // Never probe a lazy value: re-evaluating its path could run a getter in the user's program.
+    // An entry wrapper is a new object on every evaluation.
+    const name = v.evaluateName;
+    if (!name || v.lazy === true || isEntryWrapper(v)) return null;
+    return [...untrusted].some((prefix) => name.startsWith(prefix)) ? null : name;
+  };
+
   const probeKey = async (v: Variable, frameId: number): Promise<string | null> => {
     const batched = probed.get(v.variablesReference);
     if (batched !== undefined) return batched;
-    // Never probe a lazy value: re-evaluating its path could run a getter in the user's program.
-    if (!opts.identityProbe || !v.evaluateName || v.lazy === true) return null;
-    const expression = identityExpression(opts.sessionType, v.evaluateName);
+    const name = probeName(v);
+    if (!opts.identityProbe || name === null) return null;
+    const expression = identityExpression(opts.sessionType, name);
     if (expression === null || !budgetOk()) return null;
     probes += 1;
     const result = parseEvaluateResult(
@@ -212,8 +229,9 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
       // The first sighting of a reference decides, as it does when visiting one by one.
       if (ref <= 0 || isTextOnly(v, opts.sessionType) || seen.has(ref) || keyByRef.has(ref) || probed.has(ref)) continue;
       seen.add(ref);
-      if (!v.evaluateName || v.lazy === true || identityExpression(opts.sessionType, v.evaluateName) === null) continue;
-      wanted.push({ ref, name: v.evaluateName });
+      const name = probeName(v);
+      if (name === null || identityExpression(opts.sessionType, name) === null) continue;
+      wanted.push({ ref, name });
     }
     for (let start = 0; start < wanted.length; start += PROBE_BATCH_SIZE) {
       const batch = wanted.slice(start, start + PROBE_BATCH_SIZE);
@@ -247,15 +265,18 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
   const childRows = async (node: ObjNode, raw: Variable[]): Promise<{ kids: Variable[]; missingFrom: number | null }> => {
     let kids = raw.filter((k) => !isHiddenChild(k));
     let missingFrom: number | null = null;
-    const size = isPythonSession(opts.sessionType) ? pythonMissingFrom(node.type, raw) : null;
+    const size = isPythonSession(opts.sessionType) ? pythonMissingFrom(raw) : null;
     if (size !== null) {
       const grouped: Variable[] = [];
+      let unread = false;
       for (const g of pythonGroups(raw)) {
         const inside = await childrenOf(g.variablesReference);
-        if (inside === null) missingFrom = size;
+        if (inside === null) unread = true;
         else grouped.push(...inside);
       }
-      kids = mergeGrouped(node.type, kids, grouped);
+      const found = groupedElements(grouped);
+      kids = mergeGrouped(node.type, kids, found);
+      if (unread || stillMissing(node.type, size, kids, found.length)) missingFrom = size;
     }
     const weak = isJsSession(opts.sessionType) ? weakEntriesRow(node.type, raw) : null;
     if (weak !== null) {
@@ -264,7 +285,7 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
         node.truncated = true;
         truncated = true;
       } else {
-        kids = [...entries.filter(isEntry), ...kids];
+        kids = [...entries.filter((e) => isEntry(node.type, e)), ...kids];
       }
     }
     return { kids, missingFrom };
@@ -279,17 +300,19 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     const names = new Set<string>();
     let opened = 0;
     for (const row of rows) {
-      if (!isEntry(row)) {
+      if (!isEntry(node.type, row)) {
         out.push(row);
         continue;
       }
+      const source = isJsCollection(node.type) ? null : entriesExpression(row);
+      if (source !== null) untrusted.add(source);
       let value: Variable | null = null;
       let wrapper = true;
       if (open && opened < lim.maxExpandedChildren) {
         opened += 1;
         const inside = await childrenOf(row.variablesReference);
         if (inside !== null) {
-          value = entryRow(node.type, row, inside, KEY_NAME_MAX);
+          value = entryRow(row, inside, KEY_NAME_MAX);
           // Not the shape expected of an entry: draw what the adapter gave.
           wrapper = value !== null;
         }
@@ -330,7 +353,7 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
       truncated = true;
     }
     const opensBox = (k: Variable): boolean => k.variablesReference > 0 && !isTextOnly(k, opts.sessionType);
-    if (isJsSession(opts.sessionType) && isJsCollection(node.type)) {
+    if (isJsSession(opts.sessionType) && used.some((k) => isEntry(node.type, k))) {
       used = await unwrapEntries(node, used, depth + 1 < maxDepth);
     }
     // Children at or past the depth limit are never probed.

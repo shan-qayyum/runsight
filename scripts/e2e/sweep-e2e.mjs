@@ -60,6 +60,8 @@ const PROGRAMS = {
   ],
   'closures.js': [[(t) => /load line \d+/.test(t), 'the async function is drawn']],
   'orders.ts': [[(t) => /addItem line \d+/.test(t) && /<module> line \d+/.test(t) && /'pen'/.test(t), 'a TypeScript file is drawn through the eye button']],
+  'handlers.py': [[(t) => (t.match(/<function on_save>/g) ?? []).length >= 2 && (t.match(/<function on_close>/g) ?? []).length >= 2 && /'count'/.test(t), 'functions in a dict with int keys and in a list subclass are drawn, not dropped']],
+  'registry.js': [[(t) => /'pen'/.test(t) && !/key\s+'pen'\s+value/.test(t), 'a Map subclass shows its entries as rows, not {key, value} boxes']],
   'app.js': [
     [(t) => /handler line \d+/.test(t) && /<module> line \d+/.test(t), "the user's handler and top level are drawn"],
     [(t) => !/\brun line\b/.test(t) && !/'router'/.test(t), "the library's frame and its internals are not drawn"],
