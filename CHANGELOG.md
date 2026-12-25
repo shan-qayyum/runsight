@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.0 (2026-12-25)
+
+From a sweep of eight ordinary programs (`test-workspace/sweep`, checked by `scripts/e2e/sweep-e2e.mjs`):
+
+- **At a crash, the panel says what went wrong**: "Stopped on an error: ZeroDivisionError: division by zero", above the picture of the moment it happened (also when you step back to it).
+- Lists no longer lose values: a list of lambdas was drawn as empty, because function values were hidden everywhere, and debugpy moves them out of the list. They are drawn as text rows now.
+- Generators, code and frame objects are one text row (`<generator evens>`) instead of boxes of CPython internals.
+- JavaScript `Map` and `Set` entries are rows of the Map (`'pen' → Item`) and Set, not `{key, value}` boxes; WeakMap and WeakSet too.
+- Python set members show as `•` instead of internal numbers; functions show as `<function bump>`.
+
 ## 0.4.0 (2026-12-25)
 
 - **Draw This File**: one click (the eye button on Python and JavaScript editors) starts the debugger for the file and draws it at the first line, or runs to your breakpoints if the file has any. No launch.json needed.

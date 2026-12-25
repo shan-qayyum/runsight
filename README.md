@@ -15,6 +15,7 @@ Want to start somewhere specific? Put a breakpoint on a line (**F9**) first; Run
 - **Calls** on the left, innermost first, each with its line and its variables. Click a call to jump to that line.
 - **Objects** on the right. The same object keeps the same box from step to step, so you see it being created, shared by two names, changed and dropped.
 - **What changed** on each step is highlighted. **Back** / **Forward** rewind through the pauses you made.
+- **Errors** are named: when your program stops on an exception, the panel says what was thrown above the picture of that moment.
 - **Honest cuts.** Big programs are trimmed so the picture stays readable, and the picture says what it left out ("… 34 more calls of depth()", "Showing 8 of 42 calls; some lists are cut to 12 items").
 
 ## When to use Runsight, and when not
@@ -47,6 +48,8 @@ Nothing leaves your computer: no account, no network calls, no telemetry. To tel
 - Python and JavaScript on Node only. TypeScript compiled to JavaScript with source maps should work through the Node debugger but is not tested yet.
 - At "Fit" on a narrow panel the text gets small; use **100%** or widen the panel.
 - Only what the debugger exposes can be drawn.
+- JavaScript only pauses on an uncaught error if you turn on the Node debugger's exception breakpoints (Run and Debug view → Breakpoints → Uncaught Exceptions); Python pauses on its own.
+- In Python, an object's attribute that holds a function or a class (`self.callback = ...`) is not shown: the debugger lists it with the class's methods.
 
 ## Develop
 
