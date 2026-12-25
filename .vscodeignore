@@ -3,4 +3,7 @@
 !dist/webview.js
 !package.json
 !README.md
+!CHANGELOG.md
 !LICENSE
+!media/icon.png
+!media/readme/*.png

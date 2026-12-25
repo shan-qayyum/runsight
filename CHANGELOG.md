@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.4.0 (2026-12-25)
+
+- **Draw This File**: one click (the eye button on Python and JavaScript editors) starts the debugger for the file and draws it at the first line, or runs to your breakpoints if the file has any. No launch.json needed.
+- JavaScript pictures no longer show Node's module wrapper (`module`, `exports`, `require`, `__filename`, `__dirname`); the file's top level is labelled `<module>` and plain functions lose js-debug's `global.` prefix.
+- Icon, Marketplace README.
+
+## 0.3.0 (2026-12-25)
+
+- The picture fits the panel (55–100%, Fit / 100% buttons, `+` / `-` / `0` keys).
+- Objects get short labels (`list #1`); when many calls share one object, one arrow plus "→ list #1" tags replace the crossing arrows.
+- Fewer debugger requests per step (identity checks batched): about 28% fewer in Python and 31% fewer in Node on the stress program.
+- Fixed: in JavaScript, objects held in variables named `o`, `g`, `s` or `i` could not be followed between steps.
+
+## 0.2.0 (2026-12-11)
+
+- Truthful on real-sized programs: deep recursion keeps the innermost and outermost calls with a "… N more calls" marker, long lists are capped with "… N more", and every cut is stated in the footer.
+- The JavaScript global object is no longer drawn as `this`.
+
+## 0.1.1 (2026-12-11)
+
+- Works in untrusted folders (VS Code Restricted Mode).
+
+## 0.1.0 (2026-11-14)
+
+- First version: call stack and objects drawn while debugging Python (debugpy) and JavaScript (Node), stable object identity between steps, changes highlighted, rewind through earlier pauses.

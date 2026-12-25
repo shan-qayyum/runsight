@@ -34,9 +34,9 @@ To remove it later: Extensions view → Runsight → Uninstall.
    print(total(head))
    ```
 
-2. Click left of a line number to set a breakpoint (for the sample, the `return node.value + total(node.next)` line).
-3. Press **F5** and choose Python Debugger. The Runsight panel opens beside your code.
-4. Press F5 a few more times, or step with F10/F11, and watch the picture. Use **Back** in the panel to rewind.
+2. Click the **eye** button at the top right of the editor (or press Ctrl+Shift+P and run **Runsight: Draw This File**). The program starts paused at its first line and the Runsight panel opens beside your code.
+3. Step with **F10** (next line) and **F11** (into a call) and watch the picture change. Use **Back** in the panel to rewind.
+4. Then try it on a real program of yours, bigger than the sample. To start at a specific line, click left of its line number to set a breakpoint first; the eye button then runs to it.
 
 ## Tell us (4 questions)
 
