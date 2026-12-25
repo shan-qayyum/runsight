@@ -277,6 +277,25 @@ suite('Runsight integration', () => {
     await assertDrawsFirstStatement('class-first.js', "const queue = ['ana', 'bo'];");
   });
 
+  test('Draw This File (TypeScript): no breakpoints, pauses at the first statement', async () => {
+    await assertDrawsFirstStatement('orders.ts', 'const cart: Cart = { items: [], total: 0 };');
+  });
+
+  test('Draw This File (TypeScript) with a breakpoint: pauses in the function', async () => {
+    const uri = vscode.Uri.file(path.join(folder().uri.fsPath, 'orders.ts'));
+    const line = await lineOf('orders.ts', '  return cart; // DRAW_HERE');
+    const bp = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line - 1, 0)));
+    vscode.debug.addBreakpoints([bp]);
+    try {
+      const s = await drawFileSnapshot('orders.ts');
+      assert.strictEqual(s.frames[0]?.name, 'addItem');
+      assert.strictEqual(s.frames[0]?.line, line);
+      assert.strictEqual(s.seq, 0, 'there was a pause before the breakpoint');
+    } finally {
+      vscode.debug.removeBreakpoints([bp]);
+    }
+  });
+
   test('Draw This File with a breakpoint: runs to it instead of stopping on entry', async () => {
     const uri = vscode.Uri.file(path.join(folder().uri.fsPath, 'sample.py'));
     const bp = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(15, 0)));

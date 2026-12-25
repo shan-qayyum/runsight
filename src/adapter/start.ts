@@ -1,9 +1,10 @@
 // "Runsight: Draw This File": one click from an open file to a paused program and its picture.
 // `vscode` is passed in (type import only) so the pure parts run under vitest.
+import { execFile } from 'node:child_process';
 import * as path from 'node:path';
 import type * as vscode from 'vscode';
 
-export type SupportedLanguage = 'python' | 'javascript';
+export type SupportedLanguage = 'python' | 'javascript' | 'typescript';
 
 export interface LaunchInput {
   languageId: SupportedLanguage;
@@ -47,7 +48,7 @@ export const LAUNCH_MARK = '__runsightLaunch';
 const PYTHON_DEBUGGER = 'ms-python.debugpy';
 
 export function isSupportedLanguage(languageId: string): languageId is SupportedLanguage {
-  return languageId === 'python' || languageId === 'javascript';
+  return languageId === 'python' || languageId === 'javascript' || languageId === 'typescript';
 }
 
 export function isSameFile(a: string, b: string, platform: NodeJS.Platform): boolean {
@@ -74,7 +75,7 @@ export function buildLaunchConfig(input: LaunchInput): vscode.DebugConfiguration
     : { ...base, type: 'node', skipFiles: ['<node_internals>/**'] };
 }
 
-const DECLARATION = /^\s*(export\s+(default\s+)?)?(async\s+)?(class|function)\b/;
+const DECLARATION = /^\s*(export\s+(default\s+)?)?(async\s+)?(abstract\s+)?(class|function)\b/;
 
 /**
  * Line ranges of the class and function declarations among `symbols`. The outline also lists
@@ -88,6 +89,36 @@ export function declarationRanges(symbols: readonly SymbolLike[], lines: string[
     const nameLine = (s.selectionRange ?? range).start.line;
     if (DECLARATION.test(lines[nameLine] ?? '')) ranges.push({ start: range.start.line, end: range.end.line });
   }
+  return ranges;
+}
+
+// Declarations TypeScript erases. A word after the keyword is required, so that JavaScript such as
+// `type = 1` or `declare(x)` still counts as code.
+const TYPE_ONLY =
+  /^\s*(export\s+(default\s+)?)?(interface\s+[\w$]|type\s+[\w$]+\s*[=<]|declare\s+(abstract|async|class|const|enum|function|global|interface|let|module|namespace|type|var)\b)/;
+// `import type ...` and `export type {...}`; `import type from './x'` imports a value named type.
+const TYPE_IMPORT = /^\s*(import|export)\s+type(?!\s+from\b)(\s*[{*]|\s+[\w$])/;
+
+/**
+ * Line ranges of TypeScript code that does not exist when the program runs. Interfaces, type
+ * aliases and `declare` come from the outline; type imports and exports are not listed there.
+ */
+export function typeOnlyRanges(symbols: readonly SymbolLike[], lines: string[]): LineRange[] {
+  const ranges: LineRange[] = [];
+  for (const s of symbols) {
+    const range = s.range ?? s.location?.range;
+    if (!range) continue;
+    const nameLine = (s.selectionRange ?? range).start.line;
+    if (TYPE_ONLY.test(lines[nameLine] ?? '')) ranges.push({ start: range.start.line, end: range.end.line });
+  }
+  lines.forEach((text, start) => {
+    if (!TYPE_IMPORT.test(text)) return;
+    let end = start;
+    if (text.includes('{')) {
+      while (end < lines.length - 1 && !(lines[end] ?? '').includes('}')) end += 1;
+    }
+    ranges.push({ start, end });
+  });
   return ranges;
 }
 
@@ -170,7 +201,48 @@ export async function retryWhileUndefined<T>(
 const OUTLINE_ATTEMPTS = 50;
 const OUTLINE_WAIT_MS = 200;
 
-/** The first top-level statement of a JavaScript document, or why it could not be found. */
+// Node runs TypeScript files directly from these versions on: 22.18.0 on the 22 line, and 23.6.0
+// and everything later. https://nodejs.org/api/typescript.html (History of "Type stripping":
+// "v23.6.0, v22.18.0: Type stripping is enabled by default.")
+function stripsTypes(major: number, minor: number): boolean {
+  if (major === 22) return minor >= 18;
+  if (major === 23) return minor >= 6;
+  return major > 23;
+}
+
+const NODE_TIMEOUT_MS = 5000;
+
+/**
+ * What `node --version` prints. No shell, and no working directory: on Windows the program would
+ * be looked for there first, so a `node.exe` in the workspace would be run.
+ */
+export function readNodeVersion(command = 'node'): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(command, ['--version'], { timeout: NODE_TIMEOUT_MS, windowsHide: true }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
+    );
+  });
+}
+
+/** Why the Node on PATH cannot run a TypeScript file, or undefined when it can. */
+export async function typeScriptNodeProblem(ask: () => Promise<string>): Promise<string | undefined> {
+  const needs = 'Runsight needs Node 22.18 or newer (on Node 23: 23.6 or newer) to run TypeScript files.';
+  let output: string;
+  try {
+    output = (await ask()).trim();
+  } catch (e) {
+    const missing = (e as NodeJS.ErrnoException).code === 'ENOENT';
+    const why = e instanceof Error ? e.message : String(e);
+    return missing
+      ? `${needs} Found: no "node" command on PATH.`
+      : `${needs} Found: "node --version" failed (${why}).`;
+  }
+  const version = /^v(\d+)\.(\d+)\.\d+/.exec(output);
+  if (!version) return `${needs} Found: "node --version" answered "${output.slice(0, 40)}".`;
+  return stripsTypes(Number(version[1]), Number(version[2])) ? undefined : `${needs} Found: Node ${output}.`;
+}
+
+/** The first top-level statement of a JavaScript or TypeScript document, or why it could not be found. */
 async function entryLine(vs: typeof vscode, doc: vscode.TextDocument): Promise<number | string> {
   const ask = (): PromiseLike<SymbolLike[] | string | undefined> =>
     vs.commands.executeCommand<SymbolLike[] | undefined>('vscode.executeDocumentSymbolProvider', doc.uri).then(
@@ -185,19 +257,22 @@ async function entryLine(vs: typeof vscode, doc: vscode.TextDocument): Promise<n
   if (typeof symbols === 'string') return `the outline could not be read (${symbols})`;
   if (!symbols || symbols.length === 0) return 'VS Code returned no outline for the file';
   const lines = doc.getText().split(/\r?\n/);
-  const line = firstRunnableLine(
-    lines,
-    declarationRanges(symbols, lines, [vs.SymbolKind.Class, vs.SymbolKind.Function]),
-  );
+  const skipped = declarationRanges(symbols, lines, [vs.SymbolKind.Class, vs.SymbolKind.Function]);
+  if (doc.languageId === 'typescript') skipped.push(...typeOnlyRanges(symbols, lines));
+  const line = firstRunnableLine(lines, skipped);
   return line ?? 'no statement was found outside classes and functions';
 }
 
-export async function drawFile(vs: typeof vscode, panel: PanelHooks): Promise<void> {
+export async function drawFile(
+  vs: typeof vscode,
+  panel: PanelHooks,
+  nodeVersion: () => Promise<string> = readNodeVersion,
+): Promise<void> {
   const doc = vs.window.activeTextEditor?.document;
   if (!doc || doc.uri.scheme !== 'file' || !isSupportedLanguage(doc.languageId)) {
     // Not awaited: the command must not stay pending until the message is dismissed.
     void vs.window.showInformationMessage(
-      'Runsight can draw saved Python (.py) and JavaScript (.js) files. Open one and try again.',
+      'Runsight can draw saved Python (.py), JavaScript (.js) and TypeScript (.ts) files. Open one and try again.',
     );
     return;
   }
@@ -211,6 +286,14 @@ export async function drawFile(vs: typeof vscode, panel: PanelHooks): Promise<vo
         choice === show ? vs.commands.executeCommand('workbench.extensions.search', PYTHON_DEBUGGER) : undefined,
       );
     return;
+  }
+
+  if (languageId === 'typescript') {
+    const problem = await typeScriptNodeProblem(nodeVersion);
+    if (problem !== undefined) {
+      void vs.window.showErrorMessage(problem);
+      return;
+    }
   }
 
   if (doc.isDirty && !(await doc.save())) {
@@ -244,7 +327,7 @@ export async function drawFile(vs: typeof vscode, panel: PanelHooks): Promise<vo
   try {
     // js-debug's stopOnEntry is a breakpoint at the top of the file, which lands inside a leading
     // class (or is never hit). A breakpoint on the first top-level statement does not.
-    if (languageId === 'javascript' && !hasBreakpointsInFile) {
+    if (languageId !== 'python' && !hasBreakpointsInFile) {
       const line = await entryLine(vs, doc);
       // VS Code keeps one breakpoint per line, so a disabled one there would swallow ours.
       const taken = inFile.some((b) => b.location.range.start.line === line);

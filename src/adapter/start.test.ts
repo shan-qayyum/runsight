@@ -6,11 +6,15 @@ import {
   addTemporaryBreakpoint,
   buildLaunchConfig,
   declarationRanges,
+  drawFile,
   firstRunnableLine,
   isSameFile,
   isSupportedLanguage,
   LAUNCH_MARK,
+  readNodeVersion,
   retryWhileUndefined,
+  typeOnlyRanges,
+  typeScriptNodeProblem,
 } from './start';
 
 const root = path.join(path.sep, 'work', 'project');
@@ -48,6 +52,14 @@ describe('buildLaunchConfig', () => {
     });
   });
 
+  it('builds the node launch config for TypeScript too', () => {
+    const ts = path.join(root, 'sub', 'main.ts');
+    const input = { filePath: ts, workspaceFolderPath: root, hasBreakpointsInFile: false };
+    expect(buildLaunchConfig({ ...input, languageId: 'typescript' })).toEqual(
+      buildLaunchConfig({ ...input, languageId: 'javascript' }),
+    );
+  });
+
   it('uses the directory of the file as cwd outside a workspace folder', () => {
     for (const [languageId, filePath] of [
       ['python', py],
@@ -70,10 +82,11 @@ describe('buildLaunchConfig', () => {
 });
 
 describe('isSupportedLanguage', () => {
-  it('accepts python and javascript only', () => {
+  it('accepts python, javascript and typescript only', () => {
     expect(isSupportedLanguage('python')).toBe(true);
     expect(isSupportedLanguage('javascript')).toBe(true);
-    expect(isSupportedLanguage('typescript')).toBe(false);
+    expect(isSupportedLanguage('typescript')).toBe(true);
+    expect(isSupportedLanguage('typescriptreact')).toBe(false);
     expect(isSupportedLanguage('plaintext')).toBe(false);
   });
 });
@@ -157,6 +170,151 @@ describe('declarationRanges', () => {
   it('ignores function symbols that are not declarations, such as callbacks', () => {
     const symbols = [{ kind: FUNCTION, range: range(6, 6), selectionRange: range(6, 6) }];
     expect(declarationRanges(symbols, lines, [CLASS, FUNCTION])).toEqual([]);
+  });
+});
+
+// Symbol kinds are the ones VS Code 1.143.1's TypeScript outline reported for each form.
+describe('typeOnlyRanges', () => {
+  const MODULE = 1;
+  const CLASS = 4;
+  const ENUM = 9;
+  const INTERFACE = 10;
+  const FUNCTION = 11;
+  const VARIABLE = 12;
+  const symbol = (kind: number, start: number, end = start) => {
+    const range = { start: { line: start }, end: { line: end } };
+    return { kind, range, selectionRange: { start: range.start, end: range.start } };
+  };
+  const entry = (lines: string[], symbols: ReturnType<typeof symbol>[]) =>
+    firstRunnableLine(lines, [
+      ...declarationRanges(symbols, lines, [CLASS, FUNCTION]),
+      ...typeOnlyRanges(symbols, lines),
+    ]);
+
+  it.each([
+    ['interface', INTERFACE, ['interface Item {', '  name: string;', '}']],
+    ['exported default interface', INTERFACE, ['export default interface Item {}']],
+    ['type alias', VARIABLE, ['type Cart = { items: string[] };']],
+    ['multi-line type alias', VARIABLE, ['export type Id<T> =', '  | T', '  | number;']],
+    ['declare const', VARIABLE, ['declare const injected: number;']],
+    ['declare function', FUNCTION, ['declare function ext(a: string): void;']],
+    ['declare class', CLASS, ['export declare class Ext {}']],
+    ['declare module', MODULE, ["declare module 'm' {", '  export const z: number;', '}']],
+    ['declare global', MODULE, ['declare global {', '  interface Window { q: 1 }', '}']],
+    ['declare enum', ENUM, ['declare enum E { a }']],
+    ['abstract class', CLASS, ['abstract class Base {', '  abstract run(): void;', '}']],
+    ['exported abstract class', CLASS, ['export default abstract class Base {}']],
+  ])('skips %s', (_, kind, declaration) => {
+    const lines = [...declaration, 'go();'];
+    expect(entry(lines, [symbol(kind, 0, declaration.length - 1)])).toBe(declaration.length);
+  });
+
+  it('skips type imports and type exports, which the outline does not list', () => {
+    const lines = [
+      "import type { A } from './a';",
+      "import type * as b from './b';",
+      "import type C from './c';",
+      'import type {',
+      '  D,',
+      "} from './d';",
+      'export type { A };',
+      "export type * from './e';",
+      'go();',
+    ];
+    expect(entry(lines, [])).toBe(8);
+  });
+
+  it('keeps runnable JavaScript runnable', () => {
+    for (const [line, kind] of [
+      ['const cart: Cart = { items: [] };', VARIABLE],
+      ['type = 1;', VARIABLE],
+      ['interface = 2;', VARIABLE],
+      ['declare = 3;', VARIABLE],
+      ['declare(4);', VARIABLE],
+      ["import type from './type';", VARIABLE],
+      ["import { type A, b } from './a';", VARIABLE],
+      ['enum Color { Red }', ENUM],
+    ] as const) {
+      expect(entry([line], [symbol(kind, 0)]), line).toBe(0);
+    }
+  });
+
+  it('picks the cart in orders.ts', () => {
+    const lines = readFileSync('test-workspace/orders.ts', 'utf8').split(/\r?\n/);
+    const at = (text: string) => lines.indexOf(text);
+    const symbols = [
+      symbol(INTERFACE, at('interface Item {'), at('interface Item {') + 3),
+      symbol(VARIABLE, at('type Cart = { items: Item[]; total: number };')),
+      symbol(FUNCTION, at('function addItem(cart: Cart, item: Item): Cart {'), at('function addItem(cart: Cart, item: Item): Cart {') + 4),
+    ];
+    expect(entry(lines, symbols)).toBe(at('const cart: Cart = { items: [], total: 0 };'));
+  });
+});
+
+describe('typeScriptNodeProblem', () => {
+  const answer = (text: string) => async () => text;
+
+  it.each(['v22.18.0', 'v22.20.1', 'v23.6.0', 'v23.11.0', 'v24.0.0', 'v26.7.0', 'v26.0.0-nightly2026\n'])(
+    'allows %s',
+    async (version) => {
+      expect(await typeScriptNodeProblem(answer(version))).toBeUndefined();
+    },
+  );
+
+  it.each(['v18.20.0', 'v20.19.0', 'v22.17.1', 'v23.0.0', 'v23.5.0'])(
+    'refuses %s, naming the needed and found versions',
+    async (version) => {
+      const message = await typeScriptNodeProblem(answer(`${version}\n`));
+      expect(message).toContain('22.18');
+      expect(message).toContain('23.6');
+      expect(message).toContain(version);
+    },
+  );
+
+  it('explains an answer it cannot read', async () => {
+    const message = await typeScriptNodeProblem(answer('hello\n'));
+    expect(message).toContain('22.18');
+    expect(message).toContain('hello');
+  });
+
+  it('explains a missing node', async () => {
+    const message = await typeScriptNodeProblem(() => readNodeVersion('runsight-no-such-node'));
+    expect(message).toContain('22.18');
+    expect(message).toContain('no "node" command');
+  });
+
+  it('explains another failure, such as a timeout', async () => {
+    const message = await typeScriptNodeProblem(async () => {
+      throw new Error('timed out');
+    });
+    expect(message).toContain('timed out');
+  });
+
+  it('reads the version of a real node', async () => {
+    expect(await readNodeVersion(process.execPath)).toContain(process.version);
+  });
+});
+
+describe('drawFile with a TypeScript file', () => {
+  it('shows one message and does not launch when Node is too old', async () => {
+    const messages: string[] = [];
+    let launched = 0;
+    let started = 0;
+    const vs = {
+      window: {
+        activeTextEditor: {
+          document: { languageId: 'typescript', uri: { scheme: 'file', fsPath: path.join(root, 'a.ts') }, isDirty: false },
+        },
+        showErrorMessage: async (m: string) => void messages.push(m),
+      },
+      debug: { startDebugging: async () => (launched += 1) > 0 },
+    };
+    const panel = { starting: () => (started += 1), failed: () => {}, log: () => {}, keep: () => {} };
+    await drawFile(vs as unknown as typeof vscode, panel, async () => 'v20.1.0\n');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('v20.1.0');
+    expect(launched).toBe(0);
+    expect(started).toBe(0);
   });
 });
 

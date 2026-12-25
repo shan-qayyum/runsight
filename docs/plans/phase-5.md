@@ -41,3 +41,15 @@ Files: `src/core/types.ts` (contract, additive only), `src/adapter/controller.ts
 ## Commits
 
 Author: Shan Qayyum.
+
+## Task P — Draw This File for TypeScript (added 2026-12-25 after the main phase)
+
+Evidence (real session, Node 26.7.0, VS Code 1.143.1): `node orders.ts` runs TypeScript directly (type stripping); a `type: 'node'` launch of `test-workspace/orders.ts` with a breakpoint on line 11 binds, pauses, and Runsight draws `addItem` and `<module>` cleanly. Only the one-click path is missing: the eye button is not shown on `.ts` files.
+
+Files: `src/adapter/start.ts`, `src/adapter/start.test.ts`, `package.json` (menus `when` only), `src/test/integration/debug.test.ts`, `test-workspace/orders.ts` (already added), `README.md` (Requirements and Known limits lines only).
+
+- `typescript` becomes a supported language; its launch config is the JavaScript one (`type: 'node'`), including the temporary-breakpoint entry logic.
+- Before launching a TypeScript file, check the Node version that will run it (`node --version` from PATH, with a short timeout, run without a shell). If Node is missing, or older than the first versions that strip types by default, show one message saying which Node is needed and what was found, and do not launch. Verify those minimum versions from the official Node.js documentation or changelog and cite the URL in a code comment; do not guess.
+- The entry-line finder must treat TypeScript-only declarations as non-runnable: `interface`, `type X =`, `declare …`, and (check) `abstract class`. Observe the real symbol kinds the TypeScript outline returns for each before writing the rule, and cover them with unit tests. Lines that are runnable JavaScript stay runnable.
+- Integration tests: Draw This File on `orders.ts` with no breakpoints pauses at `const cart: Cart = { items: [], total: 0 };` (find the line by its text) with no breakpoint left behind; with a breakpoint on line 11 it pauses in `addItem`.
+- README: TypeScript files run by Node directly need Node 22.18+/23.6+ (or whatever the docs say); syntax Node cannot strip (enum, namespace, parameter properties) does not run that way — compile to JavaScript and draw that, or use your own launch config with source maps.
