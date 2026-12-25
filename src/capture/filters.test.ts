@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { StackFrame, Variable } from './dap';
-import { isGlobalThis, isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
+import {
+  displayFrameName,
+  hideCommonJsWrapper,
+  isCommonJsWrapper,
+  isGlobalThis,
+  isHiddenVariable,
+  isUserFrame,
+  pickLocalScopes,
+} from './filters';
 
 const frame = (over: Partial<StackFrame> = {}): StackFrame => ({
   id: 1,
@@ -125,5 +133,40 @@ describe('isGlobalThis', () => {
     expect(isGlobalThis(t({ value: 'WindowManager {open: 2}' }))).toBe(false);
     expect(isGlobalThis(t({ value: 'globalSettings' }))).toBe(false);
     expect(isGlobalThis({ name: 'g', value: 'global', type: 'global', variablesReference: 5 })).toBe(false);
+  });
+});
+
+describe('CommonJS module wrapper', () => {
+  const vars = (...names: string[]): Variable[] => names.map((name) => ({ name, value: '', variablesReference: 0 }));
+  const WRAPPER = ['exports', 'module', '__filename', '__dirname'];
+
+  it('is detected only when all four wrapper names are present', () => {
+    expect(isCommonJsWrapper(vars(...WRAPPER, 'x'))).toBe(true);
+    for (const missing of WRAPPER) {
+      expect(isCommonJsWrapper(vars(...WRAPPER.filter((n) => n !== missing), 'require', 'this'))).toBe(false);
+    }
+  });
+
+  it('drops the wrapper names, require and `this`, and keeps user variables in order', () => {
+    const list = vars('a', 'this', 'exports', 'require', 'module', 'modules', '__filename', '__dirname', 'b');
+    const before = JSON.stringify(list);
+    expect(hideCommonJsWrapper(list).map((v) => v.name)).toEqual(['a', 'modules', 'b']);
+    expect(JSON.stringify(list)).toBe(before);
+  });
+
+  it('leaves a partial set untouched, including a user variable called `module` and a `this`', () => {
+    const list = vars('module', 'require', 'exports', 'this', 'x');
+    expect(hideCommonJsWrapper(list)).toEqual(list);
+  });
+});
+
+describe('displayFrameName', () => {
+  it('strips only a leading `global.`', () => {
+    expect(displayFrameName('global.total')).toBe('total');
+    expect(displayFrameName('Customer.addOrder')).toBe('Customer.addOrder');
+    expect(displayFrameName('app.global.run')).toBe('app.global.run');
+    expect(displayFrameName('globalTotal')).toBe('globalTotal');
+    expect(displayFrameName('<anonymous>')).toBe('<anonymous>');
+    expect(displayFrameName('global.')).toBe('global.');
   });
 });

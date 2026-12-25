@@ -59,3 +59,56 @@ export function jsSession(): FakeSession {
     },
   };
 }
+
+/** Variables js-debug lists for the top frame of a CommonJS file (Node's module wrapper). */
+const wrapperLocals = (): Record<string, unknown>[] => [
+  v('__dirname', "'C:\\\\w'", 'string', 0, '__dirname'),
+  v('__filename', "'C:\\\\w\\\\sample.js'", 'string', 0, '__filename'),
+  v('exports', '{}', 'Object', 30, 'exports'),
+  v('module', 'Module {id: ., path: C:\\w, exports: {…}}', 'Module', 31, 'module'),
+  v('require', 'ƒ require(path) {}', 'function', 32, 'require'),
+  v('this', '{}', 'Object', 30, 'this'),
+];
+
+const wrapperChildren = (): Record<number, unknown> => ({
+  30: [],
+  31: [v('paths', '(1) [\'C:\\\\node_modules\']', 'Array', 33, 'module.paths')],
+  33: [v('0', "'C:\\\\node_modules'", 'string')],
+});
+
+const stackFile = { name: 'sample.js', path: 'C:\\w\\sample.js' };
+
+/** A CommonJS file paused inside `total`, called from a class method, called from the top level. */
+export function commonJsSession(): FakeSession {
+  return {
+    stackFrames: [
+      { id: 1, name: 'global.total', line: 3, source: stackFile },
+      { id: 2, name: 'Customer.addOrder', line: 8, source: stackFile },
+      { id: 3, name: '<anonymous>', line: 14, source: stackFile },
+    ],
+    scopes: {
+      1: [{ name: 'Local: total', variablesReference: 10, expensive: false }],
+      2: [{ name: 'Local: addOrder', variablesReference: 20, expensive: false }],
+      3: [{ name: 'Local: <anonymous>', variablesReference: 40, expensive: false }],
+    },
+    variables: {
+      10: [v('module', "'billing'", 'string', 0, 'module'), v('this', 'Till {n: 1}', 'Till', 11, 'this')],
+      11: [v('n', '1', 'number')],
+      20: [v('order', '5', 'number', 0, 'order')],
+      40: [...wrapperLocals(), v('items', '(1) [4]', 'Array', 50, 'items')],
+      50: [v('0', '4', 'number')],
+      ...wrapperChildren(),
+    },
+    evaluate: () => '-1',
+  };
+}
+
+/** An ES module has no wrapper: its top frame lists only its own bindings. */
+export function esModuleSession(): FakeSession {
+  return {
+    stackFrames: [{ id: 1, name: '<anonymous>', line: 4, source: { name: 'main.mjs', path: 'C:\\w\\main.mjs' } }],
+    scopes: { 1: [{ name: 'Module', variablesReference: 9 }, { name: 'Local: <anonymous>', variablesReference: 10 }] },
+    variables: { 10: [v('this', 'undefined', 'undefined'), v('total', '4', 'number', 0, 'total')] },
+    evaluate: () => '-1',
+  };
+}

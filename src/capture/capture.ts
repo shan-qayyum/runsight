@@ -8,7 +8,15 @@ import {
   parseVariables,
 } from './dap';
 import type { DapClient, StackFrame, Variable } from './dap';
-import { isGlobalThis, isHiddenVariable, isUserFrame, pickLocalScopes } from './filters';
+import {
+  displayFrameName,
+  hideCommonJsWrapper,
+  isCommonJsWrapper,
+  isGlobalThis,
+  isHiddenVariable,
+  isUserFrame,
+  pickLocalScopes,
+} from './filters';
 import { batchIdentityExpression, identityExpression, parseIdentity, parseIdentityBatch } from './probes';
 
 /** Outer-frame search: window size and the most extra stackTrace requests it may make. */
@@ -138,7 +146,10 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     const middle = userAll.slice(innerN, userAll.length - outerN);
     userFrames = [...userAll.slice(0, innerN), ...(outerN > 0 ? userAll.slice(userAll.length - outerN) : [])];
     const names: string[] = [];
-    for (const f of middle) if (!names.includes(f.name) && names.length < 3) names.push(f.name);
+    for (const f of middle) {
+      const name = displayFrameName(f.name);
+      if (!names.includes(name) && names.length < 3) names.push(name);
+    }
     hiddenFrames = { afterIndex: innerN - 1, count: middle.length + unfetched, names };
   } else if (unfetched > 0) {
     const inner = userAll.filter((f) => firstIds.has(f.id)).length;
@@ -285,7 +296,7 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
   // --- frames ---
   const frames: FrameView[] = [];
   for (const f of userFrames) {
-    const view: FrameView = { index: frames.length, name: f.name, line: f.line, locals: [] };
+    const view: FrameView = { index: frames.length, name: displayFrameName(f.name), line: f.line, locals: [] };
     if (f.source?.path !== undefined) view.sourcePath = f.source.path;
     if (f.source?.name !== undefined) view.sourceName = f.source.name;
     frames.push(view);
@@ -293,14 +304,17 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     if (!budgetOk()) continue;
     const scopes = pickLocalScopes(parseScopes(await safe('scopes', { frameId: f.id })));
     // All of the frame's locals are read first, so that they can be probed together.
-    const locals: Variable[] = [];
+    const found: Variable[] = [];
     for (const scope of scopes) {
       if (scope.variablesReference <= 0) continue;
       if (!budgetOk()) break;
       const body = await safe('variables', { variablesReference: scope.variablesReference });
       if (body === undefined) continue;
-      locals.push(...parseVariables(body).filter((v) => !isHiddenVariable(v) && !isGlobalThis(v)));
+      found.push(...parseVariables(body));
     }
+    // Detected before hidden rows go: `exports` reassigned to a function would otherwise mask the wrapper.
+    if (isCommonJsWrapper(found)) view.name = '<module>';
+    const locals = hideCommonJsWrapper(found).filter((v) => !isHiddenVariable(v) && !isGlobalThis(v));
     // The paused frame gets the full depth; outer frames only a summary-level view, to keep each step fast.
     const frameDepth = frames.length === 1 ? lim.maxDepth : Math.min(lim.maxDepth, lim.outerFrameDepth);
     if (frameDepth > 0) await probeBatch(locals, f.id);

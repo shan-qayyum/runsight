@@ -3,7 +3,7 @@ import { CaptureCancelled, CaptureError, captureSnapshot } from './capture';
 import type { CaptureOptions } from './capture';
 import { fakeClient, v } from './fixtures/fakeDap';
 import type { FakeSession } from './fixtures/fakeDap';
-import { jsSession } from './fixtures/js';
+import { commonJsSession, esModuleSession, jsSession } from './fixtures/js';
 import { pythonSession } from './fixtures/python';
 
 const base = (over: Partial<CaptureOptions> = {}): CaptureOptions => ({
@@ -401,6 +401,46 @@ describe('deep stacks (phase 2)', () => {
     expect(snap.frames).toHaveLength(8);
     expect(snap.hiddenFrames?.afterIndex).toBe(5);
     expect(snap.stats.truncated).toBe(true);
+  });
+});
+
+describe('CommonJS module wrapper (phase 4)', () => {
+  it('names the top frame <module> and draws only user variables, nothing from `module`', async () => {
+    const client = fakeClient(commonJsSession());
+    const snap = await captureSnapshot(client, base({ sessionType: 'pwa-node' }));
+    expect(snap.frames.map((f) => f.name)).toEqual(['total', 'Customer.addOrder', '<module>']);
+    expect(snap.frames[2]?.locals.map((l) => l.name)).toEqual(['items']);
+    expect(Object.values(snap.objects).map((o) => o.type).sort()).toEqual(['Array', 'Till']);
+    const asked = client.calls.filter((c) => c.command === 'variables').map((c) => c.args.variablesReference);
+    for (const wrapper of [30, 31, 32, 33]) expect(asked).not.toContain(wrapper);
+    const probed = client.calls.filter((c) => c.command === 'evaluate').map((c) => String(c.args.expression));
+    expect(probed.join('\n')).not.toMatch(/\((module|exports)\)/);
+  });
+
+  it('keeps `this` and a variable called `module` in an ordinary function frame', async () => {
+    const snap = await captureSnapshot(fakeClient(commonJsSession()), base({ sessionType: 'pwa-node' }));
+    expect(snap.frames[0]?.locals.map((l) => l.name)).toEqual(['module', 'this']);
+  });
+
+  it('still detects the wrapper when `exports` is a function (and so is itself hidden)', async () => {
+    const session = commonJsSession();
+    const top = (session.variables as Record<number, { name: string; type?: string }[]>)[40] ?? [];
+    for (const row of top) if (row.name === 'exports') row.type = 'Function';
+    const snap = await captureSnapshot(fakeClient(session), base({ sessionType: 'pwa-node' }));
+    expect(snap.frames[2]?.name).toBe('<module>');
+    expect(snap.frames[2]?.locals.map((l) => l.name)).toEqual(['items']);
+  });
+
+  it('leaves an ES module frame as it was', async () => {
+    const snap = await captureSnapshot(fakeClient(esModuleSession()), base({ sessionType: 'pwa-node' }));
+    expect(snap.frames[0]?.name).toBe('<anonymous>');
+    expect(snap.frames[0]?.locals.map((l) => l.name)).toEqual(['this', 'total']);
+  });
+
+  it('strips `global.` from the names listed for hidden frames too', async () => {
+    const stackFrames = Array.from({ length: 12 }, (_, i) => userFrame(i + 1, 'global.walk', '/w/a.js'));
+    const snap = await captureSnapshot(fakeClient({ stackFrames, scopes: {}, variables: {} }), base({ sessionType: 'pwa-node' }));
+    expect(snap.hiddenFrames?.names).toEqual(['walk']);
   });
 });
 

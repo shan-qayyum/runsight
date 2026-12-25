@@ -68,3 +68,21 @@ export function isGlobalThis(v: Variable): boolean {
   // GlobalCounter or WindowManager is still drawn.
   return /^(global|window|globalthis)\s*(\{|$)/i.test(v.value.trim());
 }
+
+const WRAPPER_MARKERS = ['exports', 'module', '__filename', '__dirname'];
+const WRAPPER_NAMES = new Set([...WRAPPER_MARKERS, 'require', 'this']);
+
+/** True for the top frame of a CommonJS file: Node runs it inside a function with these parameters. */
+export function isCommonJsWrapper(vars: Variable[]): boolean {
+  return WRAPPER_MARKERS.every((name) => vars.some((v) => v.name === name));
+}
+
+/** Drops the wrapper's own bindings. All four markers are required, so a user's `module` elsewhere stays. */
+export function hideCommonJsWrapper(vars: Variable[]): Variable[] {
+  return isCommonJsWrapper(vars) ? vars.filter((v) => !WRAPPER_NAMES.has(v.name)) : vars;
+}
+
+/** js-debug calls a plain function `global.total`; the prefix says nothing about the user's code. */
+export function displayFrameName(name: string): string {
+  return name.replace(/^global\.(?=.)/, '');
+}
