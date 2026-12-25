@@ -1,4 +1,5 @@
 import type { Scope, StackFrame, Variable } from './dap';
+import { isJsSession, isPythonSession } from './probes';
 
 const NON_USER_PATH_PARTS = [
   'node:internal',
@@ -50,12 +51,49 @@ const HIDDEN_TYPES = new Set([
   'Function',
 ]);
 
-export function isHiddenVariable(v: Variable): boolean {
+/** Rows the adapter adds that are not data: group headings, internals, dunders. Dropped everywhere. */
+function isPseudoRow(v: Variable): boolean {
   if (HIDDEN_NAMES.has(v.name)) return true;
   // debugpy pseudo-rows: the list length row and "(return) fn" values of finished calls.
   if (v.name === 'len()' || v.name.startsWith('(return) ')) return true;
-  if (v.name.length >= 4 && v.name.startsWith('__') && v.name.endsWith('__')) return true;
-  return v.type !== undefined && HIDDEN_TYPES.has(v.type);
+  return v.name.length >= 4 && v.name.startsWith('__') && v.name.endsWith('__');
+}
+
+/** For frame locals: functions, classes and modules are setup, not the program's data. */
+export function isHiddenVariable(v: Variable): boolean {
+  return isPseudoRow(v) || (v.type !== undefined && HIDDEN_TYPES.has(v.type));
+}
+
+/**
+ * For the children of an object: a value is never dropped for its type. The exception is js-debug's
+ * accessor rows, which are lazy and hold the getter function rather than a value.
+ */
+export function isHiddenChild(v: Variable): boolean {
+  return isPseudoRow(v) || (v.lazy === true && (v.type === 'function' || v.type === 'Function'));
+}
+
+const PY_TEXT_TYPES = new Set([
+  'function',
+  'method',
+  'builtin_function_or_method',
+  'type',
+  'module',
+  'generator',
+  'coroutine',
+  'async_generator',
+  'code',
+  'frame',
+  'traceback',
+  'cell',
+]);
+
+const JS_TEXT_TYPES = new Set(['function', 'Function']);
+
+/** True for a value that is only ever a text row: opening it would show interpreter internals. */
+export function isTextOnly(v: Variable, sessionType: string): boolean {
+  if (v.type === undefined) return false;
+  if (isPythonSession(sessionType)) return PY_TEXT_TYPES.has(v.type);
+  return isJsSession(sessionType) && JS_TEXT_TYPES.has(v.type);
 }
 
 const GLOBAL_THIS_TYPES = new Set(['global', 'Window', 'globalThis']);

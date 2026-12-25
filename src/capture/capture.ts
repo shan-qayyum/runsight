@@ -1,6 +1,17 @@
 import { CAPTURE_LIMITS } from '../core/types';
 import type { Field, FrameView, ObjNode, ObjectKey, Snapshot } from '../core/types';
 import {
+  closedEntry,
+  entryRow,
+  isEntry,
+  isJsCollection,
+  mergeGrouped,
+  pythonGroups,
+  pythonMissingFrom,
+  uniqueName,
+  weakEntriesRow,
+} from './containers';
+import {
   parseEvaluateResult,
   parseScopes,
   parseStackFrames,
@@ -13,17 +24,28 @@ import {
   hideCommonJsWrapper,
   isCommonJsWrapper,
   isGlobalThis,
+  isHiddenChild,
   isHiddenVariable,
+  isTextOnly,
   isUserFrame,
   pickLocalScopes,
 } from './filters';
-import { batchIdentityExpression, identityExpression, parseIdentity, parseIdentityBatch } from './probes';
+import {
+  batchIdentityExpression,
+  identityExpression,
+  isJsSession,
+  isPythonSession,
+  parseIdentity,
+  parseIdentityBatch,
+} from './probes';
 
 /** Outer-frame search: window size and the most extra stackTrace requests it may make. */
 const OUTER_WINDOW = 20;
 const MAX_OUTER_REQUESTS = 3;
 /** Most values asked about in one batched identity probe. */
 const PROBE_BATCH_SIZE = 25;
+/** Longest Map key shown as a row name. */
+const KEY_NAME_MAX = 40;
 
 export class CaptureError extends Error {
   constructor(message: string) {
@@ -188,7 +210,7 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     for (const v of vars) {
       const ref = v.variablesReference;
       // The first sighting of a reference decides, as it does when visiting one by one.
-      if (ref <= 0 || seen.has(ref) || keyByRef.has(ref) || probed.has(ref)) continue;
+      if (ref <= 0 || isTextOnly(v, opts.sessionType) || seen.has(ref) || keyByRef.has(ref) || probed.has(ref)) continue;
       seen.add(ref);
       if (!v.evaluateName || v.lazy === true || identityExpression(opts.sessionType, v.evaluateName) === null) continue;
       wanted.push({ ref, name: v.evaluateName });
@@ -215,6 +237,76 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
     return v.type !== undefined ? { name: v.name, value: text, type: v.type } : { name: v.name, value: text };
   };
 
+  const childrenOf = async (ref: number): Promise<Variable[] | null> => {
+    if (!budgetOk()) return null;
+    const body = await safe('variables', { variablesReference: ref });
+    return body === undefined ? null : parseVariables(body);
+  };
+
+  /** The rows of one object: the adapter's children, put into the shape the program's data has. */
+  const childRows = async (node: ObjNode, raw: Variable[]): Promise<{ kids: Variable[]; missingFrom: number | null }> => {
+    let kids = raw.filter((k) => !isHiddenChild(k));
+    let missingFrom: number | null = null;
+    const size = isPythonSession(opts.sessionType) ? pythonMissingFrom(node.type, raw) : null;
+    if (size !== null) {
+      const grouped: Variable[] = [];
+      for (const g of pythonGroups(raw)) {
+        const inside = await childrenOf(g.variablesReference);
+        if (inside === null) missingFrom = size;
+        else grouped.push(...inside);
+      }
+      kids = mergeGrouped(node.type, kids, grouped);
+    }
+    const weak = isJsSession(opts.sessionType) ? weakEntriesRow(node.type, raw) : null;
+    if (weak !== null) {
+      const entries = await childrenOf(weak.variablesReference);
+      if (entries === null) {
+        node.truncated = true;
+        truncated = true;
+      } else {
+        kids = [...entries.filter(isEntry), ...kids];
+      }
+    }
+    return { kids, missingFrom };
+  };
+
+  /**
+   * js-debug wraps every Map and Set entry in an object of its own. Each wrapper is opened here (as it
+   * was when it was drawn as a box) and replaced by the value it holds; the wrappers are never drawn.
+   */
+  const unwrapEntries = async (node: ObjNode, rows: Variable[], open: boolean): Promise<Variable[]> => {
+    const out: Variable[] = [];
+    const names = new Set<string>();
+    let opened = 0;
+    for (const row of rows) {
+      if (!isEntry(row)) {
+        out.push(row);
+        continue;
+      }
+      let value: Variable | null = null;
+      let wrapper = true;
+      if (open && opened < lim.maxExpandedChildren) {
+        opened += 1;
+        const inside = await childrenOf(row.variablesReference);
+        if (inside !== null) {
+          value = entryRow(node.type, row, inside, KEY_NAME_MAX);
+          // Not the shape expected of an entry: draw what the adapter gave.
+          wrapper = value !== null;
+        }
+      }
+      if (value !== null) {
+        out.push({ ...value, name: uniqueName(value.name, names) });
+      } else if (wrapper) {
+        out.push(closedEntry(row));
+        node.truncated = true;
+        truncated = true;
+      } else {
+        out.push(row);
+      }
+    }
+    return out;
+  };
+
   const expand = async (node: ObjNode, v: Variable, frameId: number, depth: number, maxDepth: number): Promise<void> => {
     if (depth >= maxDepth || !budgetOk()) {
       node.truncated = true;
@@ -227,23 +319,27 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
       return;
     }
     const raw = parseVariables(body);
-    const kids = raw.filter((k) => !isHiddenVariable(k));
-    const used = kids.slice(0, lim.maxFieldsPerObject);
+    const { kids, missingFrom } = await childRows(node, raw);
+    let used = kids.slice(0, lim.maxFieldsPerObject);
     // The adapter may report more children than it returned (paging): trust its counts only when they exceed what came back.
     const reported = (v.indexedVariables ?? 0) + (v.namedVariables ?? 0);
-    const totalFields = Math.max(kids.length, reported > raw.length ? reported : 0);
+    const totalFields = Math.max(kids.length, reported > raw.length ? reported : 0, missingFrom ?? 0);
     if (totalFields > used.length) {
       node.totalFields = totalFields;
       node.truncated = true;
       truncated = true;
     }
+    const opensBox = (k: Variable): boolean => k.variablesReference > 0 && !isTextOnly(k, opts.sessionType);
+    if (isJsSession(opts.sessionType) && isJsCollection(node.type)) {
+      used = await unwrapEntries(node, used, depth + 1 < maxDepth);
+    }
     // Children at or past the depth limit are never probed.
     if (depth + 1 < maxDepth) {
-      await probeBatch(used.filter((k) => k.variablesReference > 0).slice(0, lim.maxExpandedChildren), frameId);
+      await probeBatch(used.filter(opensBox).slice(0, lim.maxExpandedChildren), frameId);
     }
     let expandedChildren = 0;
     for (const k of used) {
-      if (k.variablesReference > 0) {
+      if (opensBox(k)) {
         if (expandedChildren >= lim.maxExpandedChildren) {
           node.fields.push(plainField(k));
           node.truncated = true;
@@ -262,7 +358,7 @@ export async function captureSnapshot(client: DapClient, opts: CaptureOptions): 
 
   const toField = async (v: Variable, frameId: number, depth: number, maxDepth: number): Promise<Field> => {
     const text = cut(v.value, lim.valueTextMax);
-    if (v.variablesReference <= 0) return plainField(v);
+    if (v.variablesReference <= 0 || isTextOnly(v, opts.sessionType)) return plainField(v);
     // Past this frame's depth limit, show the value's summary text: no box, no identity probe, no requests.
     if (depth >= maxDepth) {
       truncated = true;

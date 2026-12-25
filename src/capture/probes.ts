@@ -9,6 +9,15 @@ const JS_TYPES = new Set([
   'msedge',
 ]);
 
+export function isPythonSession(sessionType: string): boolean {
+  return PYTHON_TYPES.has(sessionType);
+}
+
+/** Session types served by js-debug (and its older names). */
+export function isJsSession(sessionType: string): boolean {
+  return JS_TYPES.has(sessionType) || sessionType === 'node2' || sessionType === 'pwa-extensionHost';
+}
+
 /**
  * One self-contained expression evaluated inside the user's program. The only side effect is
  * `globalThis.__runsight = { m: WeakMap, n: number }`. Returns the object's number, or -1 for
