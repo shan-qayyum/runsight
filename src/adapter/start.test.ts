@@ -11,6 +11,8 @@ import {
   isSameFile,
   isSupportedLanguage,
   LAUNCH_MARK,
+  PendingStart,
+  singleStart,
   readNodeVersion,
   retryWhileUndefined,
   typeOnlyRanges,
@@ -335,6 +337,8 @@ describe('addTemporaryBreakpoint', () => {
     const breakpoints: unknown[] = [{ user: true }];
     const stack = emitter<unknown>();
     const terminate = emitter<unknown>();
+    type Tracker = { onDidSendMessage(m: unknown): void };
+    const factories = new Set<{ createDebugAdapterTracker(s: unknown): Tracker | undefined }>();
     class DebugStackFrame {
       constructor(readonly session: unknown) {}
     }
@@ -365,14 +369,21 @@ describe('addTemporaryBreakpoint', () => {
         },
         onDidChangeActiveStackItem: stack.event,
         onDidTerminateDebugSession: terminate.event,
+        registerDebugAdapterTrackerFactory: (_type: string, f: { createDebugAdapterTracker(s: unknown): Tracker }) => {
+          factories.add(f);
+          return { dispose: () => factories.delete(f) };
+        },
       },
     };
     const temp = addTemporaryBreakpoint(vs as unknown as typeof vscode, {} as vscode.Uri, 3, 'mine');
     const root = { configuration: { [LAUNCH_MARK]: 'mine' } };
     const child = { configuration: {}, parentSession: root };
     const other = { configuration: { [LAUNCH_MARK]: 'other' } };
-    const listening = () => stack.listeners.size + terminate.listeners.size;
-    return { breakpoints, stack, terminate, temp, root, child, other, listening, DebugStackFrame };
+    const listening = () => stack.listeners.size + terminate.listeners.size + factories.size;
+    /** Deliver a debug adapter event of `session` to whoever tracks it. */
+    const dap = (session: unknown, event: string) =>
+      [...factories].forEach((f) => f.createDebugAdapterTracker(session)?.onDidSendMessage({ type: 'event', event }));
+    return { breakpoints, stack, terminate, temp, root, child, other, listening, dap, DebugStackFrame };
   }
 
   it('is removed at the first pause of its own launch, including a child session', () => {
@@ -389,6 +400,20 @@ describe('addTemporaryBreakpoint', () => {
     t.stack.fire(undefined);
     t.stack.fire(new t.DebugStackFrame(t.other));
     t.terminate.fire(t.other);
+    expect(t.breakpoints).toHaveLength(2);
+  });
+
+  it('is removed when its launch reports a stop, whichever session has focus', () => {
+    const t = setup();
+    t.dap(t.child, 'stopped');
+    expect(t.breakpoints).toEqual([{ user: true }]);
+    expect(t.listening()).toBe(0);
+  });
+
+  it('stays when another session stops, or its own session reports something else', () => {
+    const t = setup();
+    t.dap(t.other, 'stopped');
+    t.dap(t.child, 'output');
     expect(t.breakpoints).toHaveLength(2);
   });
 
@@ -438,5 +463,92 @@ describe('retryWhileUndefined', () => {
     expect(await retryWhileUndefined(a.ask, 4, wait)).toBeUndefined();
     expect(a.calls()).toBe(4);
     expect(waits).toBe(3);
+  });
+});
+
+describe('PendingStart', () => {
+  const session = (mark: string | undefined, parentSession?: unknown) =>
+    ({ configuration: mark === undefined ? {} : { [LAUNCH_MARK]: mark }, parentSession }) as vscode.DebugSession;
+
+  it('is over at the first stop of that launch, also in a child session', () => {
+    const p = new PendingStart();
+    p.begin('a');
+    expect(p.pending).toBe(true);
+    p.stopped(session(undefined, session('a')));
+    expect(p.pending).toBe(false);
+    // A later end is then an ordinary end, not a run that never paused.
+    expect(p.ended(session('a'))).toBe(false);
+  });
+
+  it('ignores other sessions, including an older Runsight launch', () => {
+    const p = new PendingStart();
+    p.begin('b');
+    p.stopped(session('a'));
+    p.stopped(session(undefined));
+    expect(p.ended(session('a'))).toBe(false);
+    expect(p.ended(session(undefined))).toBe(false);
+    expect(p.pending).toBe(true);
+  });
+
+  it('reports a launch that ended without stopping, once', () => {
+    const p = new PendingStart();
+    p.begin('a');
+    expect(p.ended(session('a'))).toBe(true);
+    expect(p.pending).toBe(false);
+    expect(p.ended(session('a'))).toBe(false);
+  });
+
+  it('can be cancelled when the start fails', () => {
+    const p = new PendingStart();
+    p.begin('a');
+    p.cancel();
+    expect(p.pending).toBe(false);
+  });
+});
+
+describe('singleStart', () => {
+  it('refuses a second click while the first is still being handled', async () => {
+    let runs = 0;
+    let refused = 0;
+    let finish = (): void => {};
+    const click = singleStart(
+      () => false,
+      () => new Promise<void>((resolve) => ((runs += 1), (finish = resolve))),
+      () => (refused += 1),
+    );
+    const first = click();
+    await click();
+    expect([runs, refused]).toEqual([1, 1]);
+    finish();
+    await first;
+    void click();
+    expect(runs).toBe(2);
+  });
+
+  it('refuses while a started program has not paused yet', async () => {
+    let runs = 0;
+    let refused = 0;
+    const click = singleStart(
+      () => true,
+      async () => void (runs += 1),
+      () => (refused += 1),
+    );
+    await click();
+    expect([runs, refused]).toEqual([0, 1]);
+  });
+
+  it('accepts a new click after one that failed', async () => {
+    let runs = 0;
+    const click = singleStart(
+      () => false,
+      async () => {
+        runs += 1;
+        throw new Error('boom');
+      },
+      () => {},
+    );
+    await expect(click()).rejects.toThrow('boom');
+    await expect(click()).rejects.toThrow('boom');
+    expect(runs).toBe(2);
   });
 });

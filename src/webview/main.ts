@@ -244,10 +244,7 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
 
   arrows = plan.arrows;
   noteEl.textContent = truncationNote(snapshot);
-  const error = stopLine(snapshot);
-  errorEl.textContent = error ?? '';
-  errorEl.title = error ?? '';
-  errorEl.hidden = error === null;
+  showError(stopLine(snapshot));
   scheduleWires();
 }
 
@@ -337,7 +334,16 @@ function isShow(m: Record<string, unknown>): m is Extract<ToWebview, { type: 'sh
   );
 }
 
+/** The "Stopped on an error" line under the header; null hides it. */
+function showError(error: string | null): void {
+  errorEl.textContent = error ?? '';
+  errorEl.title = error ?? '';
+  errorEl.hidden = error === null;
+}
+
 function showMessage(text: string): void {
+  // The error belongs to a paused program; under a status message it would be about an earlier moment.
+  showError(null);
   messageEl.textContent = text;
   messageEl.hidden = false;
   stage.classList.add('dim');

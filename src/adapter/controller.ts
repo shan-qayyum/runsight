@@ -10,7 +10,7 @@ import type { History } from '../core/history';
 import { layoutSnapshot } from '../core/layout';
 import type { Snapshot, ToWebview } from '../core/types';
 import { webviewHtml } from '../webview/html';
-import { drawFile, LAUNCH_MARK } from './start';
+import { drawFile, PendingStart, singleStart } from './start';
 
 export interface HistorySummary {
   sessionId: string;
@@ -51,8 +51,7 @@ export class Controller implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private activeId: string | null = null;
-  /** A "Draw This File" launch has started and nothing has been drawn for it yet. */
-  private starting = false;
+  private readonly starting = new PendingStart();
   private last: Snapshot | null = null;
   private latest: ToWebview = {
     type: 'status',
@@ -69,20 +68,16 @@ export class Controller implements vscode.Disposable {
       vscode.debug.onDidStartDebugSession(() => this.onStart()),
       vscode.debug.onDidTerminateDebugSession((s) => this.onEnd(s)),
       // The promise is returned so a failure reaches the user as a command error.
-      vscode.commands.registerCommand('runsight.drawFile', () =>
-        drawFile(vscode, {
-          starting: () => {
-            this.starting = true;
-            this.setStatus('capturing', 'Starting your program…');
-            this.openPanel(true);
-          },
-          failed: () => {
-            this.starting = false;
-            this.setStatus('no-session', 'Pause the debugger to see your program.');
-          },
-          log: (message) => this.output.appendLine(message),
-          keep: (disposable) => this.disposables.push(disposable),
-        }),
+      vscode.commands.registerCommand(
+        'runsight.drawFile',
+        singleStart(
+          () => this.starting.pending,
+          () => this.drawFile(),
+          () =>
+            void vscode.window.showInformationMessage(
+              'Runsight is still starting the last program. Wait for it to pause, or stop it.',
+            ),
+        ),
       ),
       vscode.commands.registerCommand('runsight.open', () => this.safe(() => this.openPanel(false))),
       vscode.commands.registerCommand('runsight.back', () => this.safe(() => this.move((h) => step(h, -1)))),
@@ -114,6 +109,23 @@ export class Controller implements vscode.Disposable {
     for (const c of this.inflight.values()) c.cancelled = true;
     this.panel?.dispose();
     for (const d of this.disposables) d.dispose();
+  }
+
+  private drawFile(): Promise<void> {
+    return drawFile(vscode, {
+      starting: (mark) => {
+        this.starting.begin(mark);
+        this.setStatus('capturing', 'Starting your program…');
+        this.openPanel(true);
+      },
+      failed: () => {
+        this.starting.cancel();
+        // Another session may still be paused with its picture: show that again.
+        if (!this.postShow()) this.setStatus('no-session', 'Pause the debugger to see your program.');
+      },
+      log: (message) => this.output.appendLine(message),
+      keep: (disposable) => this.disposables.push(disposable),
+    });
   }
 
   // ---- debug session events -------------------------------------------------
@@ -157,7 +169,7 @@ export class Controller implements vscode.Disposable {
       this.ended.clear();
       if (this.activeId !== null && !this.histories.has(this.activeId)) {
         this.activeId = null;
-        if (!this.starting) this.setStatus('no-session', 'Pause the debugger to see your program.');
+        if (!this.starting.pending) this.setStatus('no-session', 'Pause the debugger to see your program.');
       }
     } catch (e) {
       this.log(e);
@@ -171,8 +183,7 @@ export class Controller implements vscode.Disposable {
       if (this.activeId === session.id) {
         this.setStatus('ended', 'The program has finished. Use Back to look at earlier steps.');
       }
-      if (this.starting && session.configuration[LAUNCH_MARK] !== undefined) {
-        this.starting = false;
+      if (this.starting.ended(session)) {
         this.setStatus('ended', 'The program finished without pausing, so there is nothing to draw.');
       }
     } catch (e) {
@@ -189,6 +200,8 @@ export class Controller implements vscode.Disposable {
 
   private onStopped(session: vscode.DebugSession, stopped: StoppedInfo): void {
     this.cancel(session.id);
+    // It paused, whatever becomes of reading it.
+    this.starting.stopped(session);
     const signal = { cancelled: false };
     this.inflight.set(session.id, signal);
     this.activeId = session.id;
@@ -244,7 +257,6 @@ export class Controller implements vscode.Disposable {
     const hist = pushSnapshot(this.histories.get(session.id) ?? emptyHistory(), snapshot);
     this.histories.set(session.id, hist);
     this.last = snapshot;
-    this.starting = false;
     this.activeId = session.id;
     if (!this.opened.has(session.id)) {
       this.opened.add(session.id);
@@ -263,11 +275,12 @@ export class Controller implements vscode.Disposable {
     this.postShow();
   }
 
-  private postShow(): void {
-    if (this.activeId === null) return;
+  /** Send the picture at the history cursor. False when there is none to show. */
+  private postShow(): boolean {
+    if (this.activeId === null) return false;
     const h = this.histories.get(this.activeId);
     const snap = h ? current(h) : null;
-    if (!h || !snap) return;
+    if (!h || !snap) return false;
     this.send({
       type: 'show',
       snapshot: snap,
@@ -276,6 +289,7 @@ export class Controller implements vscode.Disposable {
       index: h.cursor,
       total: h.items.length,
     });
+    return true;
   }
 
   private setStatus(state: 'no-session' | 'running' | 'capturing' | 'ended' | 'error', message: string): void {

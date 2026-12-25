@@ -14,8 +14,8 @@ export interface LaunchInput {
 }
 
 export interface PanelHooks {
-  /** Show the picture panel before the program has paused. */
-  starting(): void;
+  /** Show the picture panel before the program of the launch marked `mark` has paused. */
+  starting(mark: string): void;
   /** The session never started; undo the waiting state. */
   failed(): void;
   /** Write one line to the Runsight output channel. */
@@ -148,6 +148,63 @@ export function firstRunnableLine(lines: string[], declarations: LineRange[]): n
   return null;
 }
 
+/** Whether `session` belongs to the launch marked `mark`. js-debug pauses in a child session. */
+function isOfLaunch(session: vscode.DebugSession | undefined, mark: string): boolean {
+  return session !== undefined && (session.configuration[LAUNCH_MARK] === mark || isOfLaunch(session.parentSession, mark));
+}
+
+/** The one "Draw This File" launch that has started and not paused yet, if any. */
+export class PendingStart {
+  private mark: string | undefined;
+
+  get pending(): boolean {
+    return this.mark !== undefined;
+  }
+
+  begin(mark: string): void {
+    this.mark = mark;
+  }
+
+  cancel(): void {
+    this.mark = undefined;
+  }
+
+  /** A debug session reported a stop. */
+  stopped(session: vscode.DebugSession): void {
+    if (this.mark !== undefined && isOfLaunch(session, this.mark)) this.cancel();
+  }
+
+  /** A debug session ended. True when it was the pending launch, so it never paused. */
+  ended(session: vscode.DebugSession): boolean {
+    // Only the launched session itself counts: one of its children may end while it runs on.
+    if (this.mark === undefined || session.configuration[LAUNCH_MARK] !== this.mark) return false;
+    this.cancel();
+    return true;
+  }
+}
+
+/** Run `run` for one click at a time, and not while a started program is still on its way to a pause. */
+export function singleStart(
+  pending: () => boolean,
+  run: () => Promise<void>,
+  refuse: () => void,
+): () => Promise<void> {
+  // Covers the time before the launch is marked: saving the file and asking Node for its version.
+  let handling = false;
+  return async () => {
+    if (handling || pending()) {
+      refuse();
+      return;
+    }
+    handling = true;
+    try {
+      await run();
+    } finally {
+      handling = false;
+    }
+  };
+}
+
 /**
  * Add a breakpoint that removes itself at the first pause of the launch marked `mark`, or when
  * that launch ends. Disposing removes it too.
@@ -167,16 +224,24 @@ export function addTemporaryBreakpoint(
     vs.debug.removeBreakpoints([breakpoint]);
     for (const l of listeners) l.dispose();
   };
-  // js-debug pauses in a child session, so the mark is looked for up the parent chain.
-  const isOurs = (session: vscode.DebugSession | undefined): boolean =>
-    session !== undefined && (session.configuration[LAUNCH_MARK] === mark || isOurs(session.parentSession));
   listeners.push(
+    // VS Code leaves focus on another paused session, so the stop is also read from the adapter.
+    vs.debug.registerDebugAdapterTrackerFactory('*', {
+      createDebugAdapterTracker: (session) =>
+        isOfLaunch(session, mark)
+          ? {
+              onDidSendMessage: (m: { type?: unknown; event?: unknown }) => {
+                if (m.type === 'event' && m.event === 'stopped') dispose();
+              },
+            }
+          : undefined,
+    }),
     vs.debug.onDidChangeActiveStackItem((item) => {
       // A focused thread is not a pause; only a stack frame is.
-      if (item instanceof vs.DebugStackFrame && isOurs(item.session)) dispose();
+      if (item instanceof vs.DebugStackFrame && isOfLaunch(item.session, mark)) dispose();
     }),
     vs.debug.onDidTerminateDebugSession((session) => {
-      if (isOurs(session)) dispose();
+      if (isOfLaunch(session, mark)) dispose();
     }),
   );
   vs.debug.addBreakpoints([breakpoint]);
@@ -321,7 +386,7 @@ export async function drawFile(
   config[LAUNCH_MARK] = mark;
 
   // Before starting: the first pause can arrive before startDebugging resolves.
-  panel.starting();
+  panel.starting(mark);
   let temporary: vscode.Disposable | undefined;
   let started = false;
   try {

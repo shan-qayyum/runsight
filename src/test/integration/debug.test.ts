@@ -351,6 +351,59 @@ suite('Runsight integration', () => {
     }
   });
 
+  test('Draw This File while another session has focus still removes its breakpoint', async () => {
+    const other = await vscode.debug.startDebugging(folder(), {
+      type: 'debugpy',
+      request: 'launch',
+      name: 'Other session',
+      program: '${workspaceFolder}/sample.py',
+      python: PYTHON,
+      console: 'internalConsole',
+      stopOnEntry: true,
+    });
+    assert.ok(other, 'the other session did not start');
+    await waitFor('the other session to pause', () => vscode.debug.activeStackItem instanceof vscode.DebugStackFrame);
+    await api.idle();
+    await assertDrawsFirstStatement('sample.js', 'const items = [3, 1, 2];');
+  });
+
+  test('Draw This File clicked twice starts one program', async () => {
+    const uri = vscode.Uri.file(path.join(folder().uri.fsPath, 'sample.py'));
+    await vscode.window.showTextDocument(uri);
+    const started: string[] = [];
+    const listener = vscode.debug.onDidStartDebugSession((s) => started.push(s.name));
+    try {
+      const before = api.lastSnapshot();
+      await Promise.all([
+        vscode.commands.executeCommand('runsight.drawFile'),
+        vscode.commands.executeCommand('runsight.drawFile'),
+      ]);
+      await waitFor('a snapshot', () => api.lastSnapshot() !== null && api.lastSnapshot() !== before);
+      await sleep(3000);
+      await api.idle();
+      assert.deepStrictEqual(started, ['Runsight: sample.py']);
+    } finally {
+      listener.dispose();
+    }
+  });
+
+  test('Draw This File that fails to start keeps the paused picture on screen', async () => {
+    const paused = await drawFileSnapshot('sample.py');
+    assert.strictEqual(api.statusMessage(), '');
+    // A provider that answers undefined cancels the launch, so startDebugging resolves false.
+    const veto = vscode.debug.registerDebugConfigurationProvider('debugpy', {
+      resolveDebugConfiguration: () => undefined,
+    });
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(path.join(folder().uri.fsPath, 'crash.py')));
+      await vscode.commands.executeCommand('runsight.drawFile');
+      assert.strictEqual(api.lastSnapshot(), paused);
+      assert.strictEqual(api.statusMessage(), '', 'the picture was replaced by a status message');
+    } finally {
+      veto.dispose();
+    }
+  });
+
   suiteTeardown(() => {
     console.log(`[runsight] timings ${JSON.stringify(timings)}`);
   });
