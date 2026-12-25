@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { CaptureCancelled, CaptureError, captureSnapshot } from '../capture/capture';
 import type { DapClient } from '../capture/dap';
+import { describeStop } from '../capture/stop';
+import type { StoppedInfo } from '../capture/stop';
 import { diffSnapshots } from '../core/diff';
 import { current, emptyHistory, goTo, previousOfCursor, pushSnapshot, step, toLive } from '../core/history';
 import type { History } from '../core/history';
@@ -123,8 +125,15 @@ export class Controller implements vscode.Disposable {
           if (!isRecord(m) || m['type'] !== 'event') return;
           if (m['event'] === 'stopped') {
             const body = m['body'];
-            const tid = isRecord(body) ? body['threadId'] : undefined;
-            this.onStopped(session, typeof tid === 'number' ? tid : 1);
+            const info = isRecord(body) ? body : {};
+            const tid = info['threadId'];
+            const reason = info['reason'];
+            const text = info['text'];
+            this.onStopped(session, {
+              threadId: typeof tid === 'number' ? tid : 1,
+              ...(typeof reason === 'string' ? { reason } : {}),
+              ...(typeof text === 'string' ? { text } : {}),
+            });
           } else if (m['event'] === 'continued') {
             this.cancel(session.id);
             this.setStatus('running', 'Your program is running. Pause or hit a breakpoint to see it.');
@@ -178,14 +187,14 @@ export class Controller implements vscode.Disposable {
 
   // ---- capture --------------------------------------------------------------
 
-  private onStopped(session: vscode.DebugSession, threadId: number): void {
+  private onStopped(session: vscode.DebugSession, stopped: StoppedInfo): void {
     this.cancel(session.id);
     const signal = { cancelled: false };
     this.inflight.set(session.id, signal);
     this.activeId = session.id;
     this.setStatus('capturing', 'Reading your program…');
 
-    const job: Promise<void> = this.capture(session, threadId, signal)
+    const job: Promise<void> = this.capture(session, stopped, signal)
       .catch((e: unknown) => this.log(e))
       .finally(() => {
         this.running.delete(job);
@@ -196,7 +205,7 @@ export class Controller implements vscode.Disposable {
 
   private async capture(
     session: vscode.DebugSession,
-    threadId: number,
+    stopped: StoppedInfo,
     signal: { cancelled: boolean },
   ): Promise<void> {
     const cfg = vscode.workspace.getConfiguration('runsight');
@@ -212,13 +221,15 @@ export class Controller implements vscode.Disposable {
     try {
       snapshot = await captureSnapshot(client, {
         sessionType: session.type,
-        threadId,
+        threadId: stopped.threadId,
         seq,
         now: () => Date.now(),
         identityProbe: probe,
         limits: { maxObjects },
         signal,
       });
+      const stop = await describeStop(client, stopped, signal, (e) => this.log(e));
+      if (stop !== undefined) snapshot = { ...snapshot, stop };
     } catch (e) {
       if (e instanceof CaptureCancelled || signal.cancelled) return;
       if (e instanceof CaptureError) {

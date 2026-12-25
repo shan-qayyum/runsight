@@ -35,6 +35,8 @@ header .title { font-weight: 600; margin-right: 4px; }
 #pill { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--rs-new); color: var(--rs-new); }
 #pill.rewound { border-color: var(--rs-changed); color: var(--rs-changed); }
 .spacer { flex: 1; }
+#stoperror { padding: 4px 16px; border-bottom: 1px solid var(--rs-border); color: var(--vscode-errorForeground); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+#stoperror[hidden] { display: none; }
 button { font: inherit; color: var(--vscode-button-secondaryForeground, var(--rs-fg)); background: var(--vscode-button-secondaryBackground, transparent); border: 1px solid var(--rs-border); border-radius: 4px; padding: 2px 10px; cursor: pointer; }
 button:hover:not(:disabled) { background: var(--vscode-button-secondaryHoverBackground, transparent); border-color: var(--rs-focus); }
 button:focus-visible { outline: 1px solid var(--rs-focus); outline-offset: 1px; }
@@ -114,6 +116,7 @@ export function webviewHtml(opts: WebviewHtmlOptions): string {
   <button id="forward" type="button" title="Next pause (Right arrow)">Forward</button>
   <button id="live" type="button" title="Jump to the latest pause (End)">Live</button>
 </header>
+<div id="stoperror" role="alert" hidden></div>
 <main>
   <div id="scroller"><div id="sizer"><div id="stage"><svg id="wires" aria-hidden="true"></svg></div></div></div>
   <div id="message" role="status" aria-live="polite">Pause the debugger to see your program.</div>

@@ -311,6 +311,27 @@ suite('Runsight integration', () => {
     }
   });
 
+  test('A crash says what went wrong; a breakpoint stop does not', async () => {
+    const uri = vscode.Uri.file(path.join(folder().uri.fsPath, 'crash.py'));
+    const line = await lineOf('crash.py', '    out = {}');
+    const bp = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(line - 1, 0)));
+    vscode.debug.addBreakpoints([bp]);
+    try {
+      const first = await drawFileSnapshot('crash.py');
+      assert.strictEqual(first.stop?.reason, 'breakpoint');
+      assert.strictEqual(first.stop?.error, undefined);
+      await vscode.commands.executeCommand('workbench.action.debug.continue');
+      await waitFor('the pause at the crash', () => api.lastSnapshot()?.stop?.reason === 'exception');
+      await api.idle();
+      const last = api.lastSnapshot();
+      assert.strictEqual(last?.stop?.reason, 'exception');
+      assert.ok(last.stop.error?.includes('ZeroDivisionError'), `error ${String(last.stop.error)}`);
+      assert.strictEqual(last.frames[0]?.name, 'average');
+    } finally {
+      vscode.debug.removeBreakpoints([bp]);
+    }
+  });
+
   suiteTeardown(() => {
     console.log(`[runsight] timings ${JSON.stringify(timings)}`);
   });

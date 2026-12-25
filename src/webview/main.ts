@@ -2,7 +2,7 @@ import type { Diff, Field, FromWebview, Layout, LayoutBox, Snapshot, ToWebview }
 import { LAYOUT } from '../core/types';
 import {
   aliasCounts, arrowPath, fitScale, formatValue, gapLabel, objectLabels, parseZoom, stepLabel, stepZoom,
-  tidyValue, truncationNote, wirePlan,
+  displayFieldName, stopLine, tidyValue, truncationNote, wirePlan,
 } from './model';
 import type { Arrow, Zoom } from './model';
 
@@ -48,6 +48,7 @@ const forwardBtn = must<HTMLButtonElement>('forward');
 const liveBtn = must<HTMLButtonElement>('live');
 const messageEl = must<HTMLDivElement>('message');
 const noteEl = must<HTMLElement>('note');
+const errorEl = must<HTMLDivElement>('stoperror');
 
 const boxes = new Map<string, BoxState>();
 let arrows: Arrow[] = [];
@@ -76,9 +77,9 @@ function nextFrame(fn: () => void): void {
   requestAnimationFrame(() => requestAnimationFrame(fn));
 }
 
-function rowEl(field: Field, changed: boolean, chip?: string): HTMLElement {
+function rowEl(field: Field, changed: boolean, chip?: string, name = field.name): HTMLElement {
   const row = h('div', changed ? 'row changed' : 'row');
-  row.appendChild(h('span', 'k', field.name));
+  row.appendChild(h('span', 'k', name));
   if (chip !== undefined) {
     const c = h('span', 'chip', chip);
     c.title = chip;
@@ -227,7 +228,8 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
     const names = aliases[lb.id] ?? 0;
     if (names > 1) tags.push({ cls: 'alias', text: `${names} names` });
     if (obj.truncated) tags.push({ cls: 'cut', text: 'cut' });
-    const rows = obj.fields.map((field) => rowEl(field, changedNames.has(field.name)));
+    const rows = obj.fields.map((field) =>
+      rowEl(field, changedNames.has(field.name), undefined, displayFieldName(obj.type, field.name)));
     if (obj.totalFields !== undefined && obj.totalFields > obj.fields.length) {
       rows.push(h('div', 'row more', `… ${obj.totalFields - obj.fields.length} more`));
     }
@@ -242,6 +244,10 @@ function renderSnapshot(snapshot: Snapshot, diff: Diff | null, layout: Layout): 
 
   arrows = plan.arrows;
   noteEl.textContent = truncationNote(snapshot);
+  const error = stopLine(snapshot);
+  errorEl.textContent = error ?? '';
+  errorEl.title = error ?? '';
+  errorEl.hidden = error === null;
   scheduleWires();
 }
 

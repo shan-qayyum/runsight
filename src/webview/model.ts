@@ -42,6 +42,9 @@ export function formatValue(text: string, max: number): string {
 
 const PY_REPR = /<(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*) object at 0x[0-9A-Fa-f]+>/g;
 const PY_REPR_CUT = /<(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*) object(?: at(?: 0x[0-9A-Fa-f]*)?)?…$/;
+// `make_counter.<locals>.bump` shows as `bump`; `<lambda>` stays `<lambda>`.
+const PY_FUNCTION = /<function (?:[\w<>]+\.)*([\w<>]+) at 0x[0-9A-Fa-f]+>/g;
+const PY_GENERATOR = /<(generator|coroutine|async_generator) object (?:[\w<>]+\.)*([\w<>]+) at 0x[0-9A-Fa-f]+>/g;
 
 /**
  * Display text for a value: Python's default repr `<__main__.Customer object at 0x…>` becomes `<Customer>`.
@@ -49,7 +52,24 @@ const PY_REPR_CUT = /<(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*) object(?: at(?: 0x[0-9A-
  * because the address is what tells two objects of one class apart.
  */
 export function tidyValue(text: string): string {
-  return text.replace(PY_REPR, '<$1>').replace(PY_REPR_CUT, '<$1…');
+  return text
+    .replace(PY_REPR, '<$1>')
+    .replace(PY_REPR_CUT, '<$1…')
+    .replace(PY_FUNCTION, '<function $1>')
+    .replace(PY_GENERATOR, '<$1 $2>');
+}
+
+const PY_SETS = new Set(['set', 'frozenset']);
+
+/** Row name to show: debugpy names Python set members by internal numbers, which mean nothing to the reader. */
+export function displayFieldName(objectType: string, name: string): string {
+  return PY_SETS.has(objectType) && /^-?\d+$/.test(name) ? '•' : name;
+}
+
+/** The line shown under the header when the program stopped on an error, or null. */
+export function stopLine(snapshot: Snapshot): string | null {
+  const error = snapshot.stop?.error;
+  return error ? `Stopped on an error: ${error.replace(/\s+/g, ' ')}` : null;
 }
 
 /** Text of the dashed marker for frames left out of a deep stack. */

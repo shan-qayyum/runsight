@@ -3,7 +3,7 @@ import { layoutSnapshot } from '../core/layout';
 import type { Field, ObjNode, Snapshot } from '../core/types';
 import {
   aliasCounts, arrowPath, fitScale, formatValue, gapLabel, objectLabels, parseZoom, stepLabel, stepZoom,
-  tidyValue, truncationNote, wirePlan,
+  displayFieldName, stopLine, tidyValue, truncationNote, wirePlan,
 } from './model';
 
 function snap(frames: Snapshot['frames']): Snapshot {
@@ -73,10 +73,45 @@ describe('tidyValue', () => {
     expect(tidyValue('[<__main__.Order object at 0x01>, <__main__.Order object at 0x0…')).toBe('[<Order>, <Order…');
     expect(tidyValue('[<__main__.Order object at 0x01>, <__main__.Ord…')).toBe('[<Order>, <__main__.Ord…');
   });
+  it('shortens functions, lambdas, generators and coroutines to kind and name', () => {
+    expect(tidyValue('<function <lambda> at 0x000001F2>')).toBe('<function <lambda>>');
+    expect(tidyValue('<function make_counter.<locals>.bump at 0x1A>')).toBe('<function bump>');
+    expect(tidyValue('[<function <lambda> at 0x1>, <function <lambda> at 0x2>]')).toBe('[<function <lambda>>, <function <lambda>>]');
+    expect(tidyValue('<generator object evens at 0x0000024B>')).toBe('<generator evens>');
+    expect(tidyValue('<coroutine object load at 0x3>')).toBe('<coroutine load>');
+  });
   it('leaves everything else alone', () => {
-    for (const t of ["'customer-0'", '42', 'Customer {cid: 0}', '<built-in function len>', '<generator object gen at 0x1>', 'an object at 0x1']) {
+    for (const t of ["'customer-0'", '42', 'Customer {cid: 0}', '<built-in function len>', 'an object at 0x1', "<bound method Account.withdraw of Account('ana', 70)>"]) {
       expect(tidyValue(t)).toBe(t);
     }
+  });
+});
+
+describe('displayFieldName', () => {
+  it('shows Python set members as bullets instead of their internal numbers', () => {
+    expect(displayFieldName('set', '140705696594032')).toBe('•');
+    expect(displayFieldName('frozenset', '-12')).toBe('•');
+  });
+  it('keeps every other name', () => {
+    expect(displayFieldName('set', 'len')).toBe('len');
+    expect(displayFieldName('dict', '140705696594032')).toBe('140705696594032');
+    expect(displayFieldName('list', '0')).toBe('0');
+    expect(displayFieldName('Set', '0')).toBe('0');
+  });
+});
+
+describe('stopLine', () => {
+  const stopped = (stop: Snapshot['stop']): Snapshot => ({ ...snap([]), ...(stop ? { stop } : {}) });
+  it('says what went wrong, on one line', () => {
+    expect(stopLine(stopped({ reason: 'exception', error: 'ZeroDivisionError: division by zero' })))
+      .toBe('Stopped on an error: ZeroDivisionError: division by zero');
+    expect(stopLine(stopped({ reason: 'exception', error: 'RangeError: boom\n  second line' })))
+      .toBe('Stopped on an error: RangeError: boom second line');
+  });
+  it('is absent without an error', () => {
+    expect(stopLine(stopped(undefined))).toBeNull();
+    expect(stopLine(stopped({ reason: 'breakpoint' }))).toBeNull();
+    expect(stopLine(stopped({ reason: 'exception' }))).toBeNull();
   });
 });
 

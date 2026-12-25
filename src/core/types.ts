@@ -72,6 +72,8 @@ export interface Snapshot {
    * then `count` frames are hidden, then the outermost kept frames follow. Absent when nothing was hidden.
    */
   hiddenFrames?: { afterIndex: number; count: number; names: string[] };
+  /** Phase 5: why the program paused (the DAP `stopped` reason) and, at an exception, what was thrown. */
+  stop?: { reason: string; error?: string };
 }
 
 export interface Diff {
