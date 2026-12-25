@@ -3,7 +3,7 @@ import { layoutSnapshot } from '../core/layout';
 import type { Field, ObjNode, Snapshot } from '../core/types';
 import {
   aliasCounts, arrowPath, fitScale, formatValue, gapLabel, objectLabels, parseZoom, stepLabel, stepZoom,
-  truncationNote, wirePlan,
+  tidyValue, truncationNote, wirePlan,
 } from './model';
 
 function snap(frames: Snapshot['frames']): Snapshot {
@@ -56,6 +56,27 @@ describe('formatValue', () => {
   it('handles tiny max', () => {
     expect(formatValue('abc', 1)).toBe('…');
     expect(formatValue('abc', 0)).toBe('');
+  });
+});
+
+describe('tidyValue', () => {
+  it('shortens a Python default repr to the class name', () => {
+    expect(tidyValue('<__main__.Customer object at 0x000002D3A1B2C3D0>')).toBe('<Customer>');
+    expect(tidyValue('<shop.models.Order object at 0x7f3a>')).toBe('<Order>');
+    expect(tidyValue('<Node object at 0x2>')).toBe('<Node>');
+  });
+  it('shortens every repr inside a container', () => {
+    expect(tidyValue('[<__main__.Order object at 0x01>, <__main__.Order object at 0x02>]')).toBe('[<Order>, <Order>]');
+    expect(tidyValue("{1: <__main__.Customer object at 0xA>}")).toBe('{1: <Customer>}');
+  });
+  it('shortens a repr the capture cut off at the end', () => {
+    expect(tidyValue('[<__main__.Order object at 0x01>, <__main__.Order object at 0x0…')).toBe('[<Order>, <Order…');
+    expect(tidyValue('[<__main__.Order object at 0x01>, <__main__.Ord…')).toBe('[<Order>, <__main__.Ord…');
+  });
+  it('leaves everything else alone', () => {
+    for (const t of ["'customer-0'", '42', 'Customer {cid: 0}', '<built-in function len>', '<generator object gen at 0x1>', 'an object at 0x1']) {
+      expect(tidyValue(t)).toBe(t);
+    }
   });
 });
 

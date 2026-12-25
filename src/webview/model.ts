@@ -40,6 +40,18 @@ export function formatValue(text: string, max: number): string {
   return `${text.slice(0, max - 1)}…`;
 }
 
+const PY_REPR = /<(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*) object at 0x[0-9A-Fa-f]+>/g;
+const PY_REPR_CUT = /<(?:[A-Za-z_]\w*\.)*([A-Za-z_]\w*) object(?: at(?: 0x[0-9A-Fa-f]*)?)?…$/;
+
+/**
+ * Display text for a value: Python's default repr `<__main__.Customer object at 0x…>` becomes `<Customer>`.
+ * Only the shown text changes; the snapshot keeps the full text (diffs compare it, the tooltip shows it),
+ * because the address is what tells two objects of one class apart.
+ */
+export function tidyValue(text: string): string {
+  return text.replace(PY_REPR, '<$1>').replace(PY_REPR_CUT, '<$1…');
+}
+
 /** Text of the dashed marker for frames left out of a deep stack. */
 export function gapLabel(hidden: NonNullable<Snapshot['hiddenFrames']>): string {
   const noun = hidden.count === 1 ? 'call' : 'calls';

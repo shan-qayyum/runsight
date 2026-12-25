@@ -2,7 +2,7 @@ import type { Diff, Field, FromWebview, Layout, LayoutBox, Snapshot, ToWebview }
 import { LAYOUT } from '../core/types';
 import {
   aliasCounts, arrowPath, fitScale, formatValue, gapLabel, objectLabels, parseZoom, stepLabel, stepZoom,
-  truncationNote, wirePlan,
+  tidyValue, truncationNote, wirePlan,
 } from './model';
 import type { Arrow, Zoom } from './model';
 
@@ -86,7 +86,7 @@ function rowEl(field: Field, changed: boolean, chip?: string): HTMLElement {
   } else if (field.to !== undefined) {
     row.appendChild(h('span', 'dot'));
   } else {
-    const v = h('span', 'v', formatValue(field.value ?? '', VALUE_MAX));
+    const v = h('span', 'v', formatValue(tidyValue(field.value ?? ''), VALUE_MAX));
     v.title = field.type ? `${field.value ?? ''} (${field.type})` : (field.value ?? '');
     row.appendChild(v);
   }
