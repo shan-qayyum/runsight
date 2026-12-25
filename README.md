@@ -46,6 +46,7 @@ Nothing leaves your computer: no account, no network calls, no telemetry. To tel
 ## Known limits
 
 - Rewind covers the pauses you made, not every line the program ran.
+- With no breakpoint of your own in a JavaScript or TypeScript file, **Draw This File** adds a temporary one on the first statement and removes it at the first pause. Adding it turns breakpoints back on if you had deactivated all of them (VS Code does this, and gives extensions no way to read that setting).
 - Python, JavaScript and TypeScript on Node only.
 - TypeScript is run by Node itself, so syntax Node cannot strip (`enum`, `namespace` with values, parameter properties, decorators) does not run that way, and neither does `.tsx`; `tsconfig.json` is not read. For such code, compile to JavaScript and draw that, or debug with your own launch configuration and source maps (not tested with Runsight yet).
 - At "Fit" on a narrow panel the text gets small; use **100%** or widen the panel.

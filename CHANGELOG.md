@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.1 (2026-12-25)
+
+Fixes from an independent review of 0.4.0–0.6.0:
+
+- Python: functions stored in a dict under a non-string key (`{1: on_save}`) or in a list subclass were dropped without a marker; they are drawn now. A key whose repr is a bare word still can't be told apart from a method; the box then says "… N more" and is marked cut.
+- JavaScript: a `Map` or `Set` subclass (`class Registry extends Map`) drew its entries as `{key, value}` boxes tagged "new" on every step, and probing them called the subclass's own `entries()`. Entries are rows now, and values reached through a subclass's `entries()` are never probed (they are drawn as untracked).
+- The "Stopped on an error" line no longer stays on screen after the next run starts or the program continues.
+- The temporary first-line breakpoint is also removed when another debug session has focus at the pause.
+- A second click on Draw This File while the first program is still starting is refused instead of starting two programs.
+- A failed start no longer hides another session's picture, and "finished without pausing" is no longer shown for a run that did pause.
+
 ## 0.6.0 (2026-12-25)
 
 - **Draw This File works on TypeScript** (`.ts`): Node runs the file directly (type stripping), so no build step or launch.json. Runsight checks first that Node is new enough (22.18+, or 23.6+ on Node 23) and says what it found if not. The first-line pause skips interfaces, type aliases, `declare` and type-only imports.
