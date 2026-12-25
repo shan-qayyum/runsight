@@ -8,6 +8,7 @@ import type { History } from '../core/history';
 import { layoutSnapshot } from '../core/layout';
 import type { Snapshot, ToWebview } from '../core/types';
 import { webviewHtml } from '../webview/html';
+import { drawFile, LAUNCH_MARK } from './start';
 
 export interface HistorySummary {
   sessionId: string;
@@ -22,6 +23,8 @@ export interface RunsightApi {
   history(): History | null;
   lastSnapshot(): Snapshot | null;
   panelVisible(): boolean;
+  /** The status line last sent to the panel, or '' while it shows a picture. */
+  statusMessage(): string;
   /** Resolves when no capture is in flight. */
   idle(): Promise<void>;
 }
@@ -46,6 +49,8 @@ export class Controller implements vscode.Disposable {
   private panel: vscode.WebviewPanel | undefined;
   private ready = false;
   private activeId: string | null = null;
+  /** A "Draw This File" launch has started and nothing has been drawn for it yet. */
+  private starting = false;
   private last: Snapshot | null = null;
   private latest: ToWebview = {
     type: 'status',
@@ -61,6 +66,22 @@ export class Controller implements vscode.Disposable {
       }),
       vscode.debug.onDidStartDebugSession(() => this.onStart()),
       vscode.debug.onDidTerminateDebugSession((s) => this.onEnd(s)),
+      // The promise is returned so a failure reaches the user as a command error.
+      vscode.commands.registerCommand('runsight.drawFile', () =>
+        drawFile(vscode, {
+          starting: () => {
+            this.starting = true;
+            this.setStatus('capturing', 'Starting your program…');
+            this.openPanel(true);
+          },
+          failed: () => {
+            this.starting = false;
+            this.setStatus('no-session', 'Pause the debugger to see your program.');
+          },
+          log: (message) => this.output.appendLine(message),
+          keep: (disposable) => this.disposables.push(disposable),
+        }),
+      ),
       vscode.commands.registerCommand('runsight.open', () => this.safe(() => this.openPanel(false))),
       vscode.commands.registerCommand('runsight.back', () => this.safe(() => this.move((h) => step(h, -1)))),
       vscode.commands.registerCommand('runsight.forward', () => this.safe(() => this.move((h) => step(h, 1)))),
@@ -80,6 +101,7 @@ export class Controller implements vscode.Disposable {
       history: () => (this.activeId ? (this.histories.get(this.activeId) ?? null) : null),
       lastSnapshot: () => this.last,
       panelVisible: () => this.panel !== undefined && this.panel.visible,
+      statusMessage: () => (this.latest.type === 'status' ? this.latest.message : ''),
       idle: async () => {
         while (this.running.size > 0) await Promise.allSettled([...this.running]);
       },
@@ -126,7 +148,7 @@ export class Controller implements vscode.Disposable {
       this.ended.clear();
       if (this.activeId !== null && !this.histories.has(this.activeId)) {
         this.activeId = null;
-        this.setStatus('no-session', 'Pause the debugger to see your program.');
+        if (!this.starting) this.setStatus('no-session', 'Pause the debugger to see your program.');
       }
     } catch (e) {
       this.log(e);
@@ -139,6 +161,10 @@ export class Controller implements vscode.Disposable {
       if (this.histories.has(session.id)) this.ended.add(session.id);
       if (this.activeId === session.id) {
         this.setStatus('ended', 'The program has finished. Use Back to look at earlier steps.');
+      }
+      if (this.starting && session.configuration[LAUNCH_MARK] !== undefined) {
+        this.starting = false;
+        this.setStatus('ended', 'The program finished without pausing, so there is nothing to draw.');
       }
     } catch (e) {
       this.log(e);
@@ -207,6 +233,7 @@ export class Controller implements vscode.Disposable {
     const hist = pushSnapshot(this.histories.get(session.id) ?? emptyHistory(), snapshot);
     this.histories.set(session.id, hist);
     this.last = snapshot;
+    this.starting = false;
     this.activeId = session.id;
     if (!this.opened.has(session.id)) {
       this.opened.add(session.id);

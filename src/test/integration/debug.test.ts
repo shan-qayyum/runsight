@@ -200,6 +200,117 @@ suite('Runsight integration', () => {
     assert.strictEqual(h().cursor, start.count - 1);
   });
 
+  /** Run "Draw This File" on a workspace file and return the first snapshot it produces. */
+  async function drawFileSnapshot(file: string): Promise<Snapshot> {
+    const uri = vscode.Uri.file(path.join(folder().uri.fsPath, file));
+    await vscode.window.showTextDocument(uri);
+    const before = api.lastSnapshot();
+    await vscode.commands.executeCommand('runsight.drawFile');
+    await waitFor('a snapshot from Draw This File', () => {
+      const s = api.lastSnapshot();
+      return s !== null && s !== before;
+    });
+    await api.idle();
+    const s = api.lastSnapshot();
+    assert.ok(s);
+    assert.ok(api.panelVisible(), 'panel is not open');
+    return s;
+  }
+
+  /** 1-based number of the first line that is neither blank nor a comment. */
+  async function firstCodeLine(file: string): Promise<number> {
+    const doc = await vscode.workspace.openTextDocument(path.join(folder().uri.fsPath, file));
+    for (let i = 0; i < doc.lineCount; i += 1) {
+      const text = doc.lineAt(i).text.trim();
+      if (text !== '' && !text.startsWith('#') && !text.startsWith('//')) return i + 1;
+    }
+    throw new Error(`no code in ${file}`);
+  }
+
+  test('Draw This File (Python): no breakpoints, pauses at the first line', async () => {
+    assert.strictEqual(vscode.debug.breakpoints.length, 0, 'a breakpoint leaked from another test');
+    const s = await drawFileSnapshot('sample.py');
+    assert.strictEqual(s.sessionType, 'debugpy');
+    assert.strictEqual(vscode.debug.activeDebugSession?.name, 'Runsight: sample.py');
+    const top = s.frames[0];
+    assert.ok(top);
+    assert.strictEqual(top.name, '<module>');
+    assert.ok((top.sourcePath ?? '').toLowerCase().endsWith('sample.py'), `source ${String(top.sourcePath)}`);
+    assert.strictEqual(top.line, await firstCodeLine('sample.py'));
+  });
+
+  /** 1-based line of the first line of `file` that reads `statement`. */
+  async function lineOf(file: string, statement: string): Promise<number> {
+    const doc = await vscode.workspace.openTextDocument(path.join(folder().uri.fsPath, file));
+    const i = doc.getText().split(/\r?\n/).indexOf(statement);
+    assert.ok(i >= 0, `${statement} not found in ${file}`);
+    return i + 1;
+  }
+
+  async function assertNoBreakpointLeftIn(file: string): Promise<void> {
+    const left = (): number =>
+      vscode.debug.breakpoints.filter(
+        (b) => b instanceof vscode.SourceBreakpoint && b.location.uri.fsPath.toLowerCase().endsWith(file),
+      ).length;
+    await waitFor(`the temporary breakpoint in ${file} to go`, () => left() === 0, 5000);
+    assert.strictEqual(left(), 0);
+  }
+
+  async function assertDrawsFirstStatement(file: string, statement: string): Promise<void> {
+    assert.strictEqual(vscode.debug.breakpoints.length, 0, 'a breakpoint leaked from another test');
+    const s = await drawFileSnapshot(file);
+    assert.ok(/node/.test(s.sessionType), `sessionType ${s.sessionType}`);
+    assert.strictEqual(s.seq, 0, 'there was an earlier pause');
+    const top = s.frames[0];
+    assert.ok(top);
+    assert.strictEqual(top.name, '<module>');
+    assert.ok((top.sourcePath ?? '').toLowerCase().endsWith(file), `source ${String(top.sourcePath)}`);
+    assert.strictEqual(top.line, await lineOf(file, statement));
+    await assertNoBreakpointLeftIn(file);
+  }
+
+  test('Draw This File (JavaScript): no breakpoints, pauses at the first statement', async () => {
+    await assertDrawsFirstStatement('sample.js', 'const items = [3, 1, 2];');
+  });
+
+  test('Draw This File (JavaScript): an unused class first does not hide the program', async () => {
+    await assertDrawsFirstStatement('class-first.js', "const queue = ['ana', 'bo'];");
+  });
+
+  test('Draw This File with a breakpoint: runs to it instead of stopping on entry', async () => {
+    const uri = vscode.Uri.file(path.join(folder().uri.fsPath, 'sample.py'));
+    const bp = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(15, 0)));
+    vscode.debug.addBreakpoints([bp]);
+    try {
+      const s = await drawFileSnapshot('sample.py');
+      assert.strictEqual(s.frames[0]?.name, 'total');
+      assert.strictEqual(s.frames[0]?.line, 16);
+      assert.strictEqual(s.seq, 0, 'there was a pause before the breakpoint');
+    } finally {
+      vscode.debug.removeBreakpoints([bp]);
+    }
+  });
+
+  test('Draw This File: a run that never pauses says so instead of "Starting"', async () => {
+    const uri = vscode.Uri.file(path.join(folder().uri.fsPath, 'never-pauses.py'));
+    const bp = new vscode.SourceBreakpoint(new vscode.Location(uri, new vscode.Position(4, 0)));
+    vscode.debug.addBreakpoints([bp]);
+    try {
+      await vscode.window.showTextDocument(uri);
+      const before = api.lastSnapshot();
+      await vscode.commands.executeCommand('runsight.drawFile');
+      await waitFor('the session to start', () => vscode.debug.activeDebugSession !== undefined, 20000);
+      await waitFor('the session to end', () => vscode.debug.activeDebugSession === undefined, 30000);
+      await api.idle();
+      // A new session clears the previous picture (null); anything else would be a new drawing.
+      const now = api.lastSnapshot();
+      assert.ok(now === null || now === before, 'something was drawn although the program never paused');
+      assert.strictEqual(api.statusMessage(), 'The program finished without pausing, so there is nothing to draw.');
+    } finally {
+      vscode.debug.removeBreakpoints([bp]);
+    }
+  });
+
   suiteTeardown(() => {
     console.log(`[runsight] timings ${JSON.stringify(timings)}`);
   });
