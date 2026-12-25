@@ -40,9 +40,19 @@ describe('isUserFrame', () => {
     'C:\\Python312\\Lib\\Python3.12\\runpy.py',
     '/usr/lib/python3.12/runpy.py',
     'C:\\Python312\\LIB\\PYTHON312\\x.py',
+    'C:\\app\\node_modules\\express\\lib\\router\\layer.js',
+    '/srv/app/node_modules/lodash/lodash.js',
+    'c:\\App\\Node_Modules\\fakelib\\index.js',
   ])('rejects library path %s', (path) => {
     expect(isUserFrame(frame({ source: { path } }))).toBe(false);
   });
+
+  it.each(['C:\\app\\node_modules_notes.js', '/srv/app/my_node_modules/x.js', 'C:\\app\\src\\modules\\orders.js'])(
+    'keeps user code whose path only resembles a library folder: %s',
+    (path) => {
+      expect(isUserFrame(frame({ source: { path } }))).toBe(true);
+    },
+  );
 
   it('frames without a source need a non-empty name', () => {
     expect(isUserFrame({ id: 1, name: 'g', line: 1 })).toBe(true);

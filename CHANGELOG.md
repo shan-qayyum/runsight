@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-25)
+
+- JavaScript frames from installed packages (`node_modules`) are left out, as Python's site-packages already were: a handler called by a library such as express is drawn without the library's own frames and their request/response internals.
+
 ## 0.5.0 (2026-12-25)
 
 From a sweep of eight ordinary programs (`test-workspace/sweep`, checked by `scripts/e2e/sweep-e2e.mjs`):

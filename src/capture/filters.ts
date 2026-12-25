@@ -9,6 +9,10 @@ const NON_USER_PATH_PARTS = [
   'dist-packages',
   '\\lib\\python',
   '/lib/python',
+  // Installed JavaScript packages, like Python's site-packages: a route handler called by express is
+  // drawn without express's own frames and their request/response internals.
+  '\\node_modules\\',
+  '/node_modules/',
 ];
 
 export function isUserFrame(f: StackFrame): boolean {

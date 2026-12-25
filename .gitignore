@@ -3,3 +3,6 @@ dist/
 out/
 .vscode-test/
 *.vsix
+
+# A stand-in library the sweep calls into (test-workspace/sweep/app.js)
+!test-workspace/sweep/node_modules/

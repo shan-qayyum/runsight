@@ -2,7 +2,7 @@
   "name": "runsight",
   "displayName": "Runsight",
   "description": "See your real program as a picture while you debug: the call stack, objects and arrows beside your code, with each step's changes. Python and JavaScript. One click to start.",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "publisher": "runsight-local",
   "private": true,
   "license": "UNLICENSED",
