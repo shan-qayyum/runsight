@@ -22,7 +22,7 @@ Want to start somewhere specific? Put a breakpoint on a line (**F9**) first; Run
 
 Runsight runs on top of VS Code's own debugger, so it works on code of any size, across files, and after long runs: whatever your debugger can pause, it can draw.
 
-Tools in the Python Tutor style record the whole run first and replay it. That is great for a 20-line exercise, and they let you scrub the whole run from start to end, which Runsight does not. In a side-by-side test on 2026-12-25 (four such extensions, five programs), the three record-and-replay tools stopped at step limits on a program with a 200,000-pass loop, and none of the four drew the deepest point of a program with 60 records and a 41-call recursion in a usable way. Runsight drew both in a few seconds. The full write-up with screenshots is `research/10-head-to-head-2026-12-25.md` in the source repository.
+Tools in the Python Tutor style record the whole run first and replay it. That is great for a 20-line exercise, and they let you scrub the whole run from start to end, which Runsight does not. In a side-by-side test on 2026-12-25 (four such extensions, five programs), the three record-and-replay tools stopped at step limits on a program with a 200,000-pass loop, and none of the four drew the deepest point of a program with 60 records and a 41-call recursion in a usable way. Runsight drew both in a few seconds. The full write-up with screenshots: [research/10-head-to-head-2026-12-25.md](https://github.com/shan-qayyum/runsight/blob/main/research/10-head-to-head-2026-12-25.md).
 
 So: for a tiny exercise, use whatever you like. For your own project, unfamiliar code or code an AI wrote for you, use Runsight.
 
@@ -58,4 +58,8 @@ Nothing leaves your computer: no account, no network calls, no telemetry. To tel
 
 - `npm run check`: typecheck, unit tests, build, package check.
 - `npm run test:integration`: real Python and Node debug sessions in an installed VS Code (paths in `.vscode-test.mjs`; override the VS Code binary with `RUNSIGHT_VSCODE_PATH`; needs `ms-python.debugpy` in the extensions folder configured there).
-- Real-UI checks: `node scripts/e2e/runsight-e2e.mjs <vsix>`, `node scripts/e2e/stress-e2e.mjs <vsix>`, `node scripts/e2e/restricted-mode-check.mjs <vsix>`.
+- Real-UI checks: `node scripts/e2e/runsight-e2e.mjs <vsix>`, `node scripts/e2e/stress-e2e.mjs <vsix>`, `node scripts/e2e/restricted-mode-check.mjs <vsix>`, and the real-code sweep `node scripts/e2e/sweep-e2e.mjs <vsix>`.
+
+## License
+
+[MIT](LICENSE). Source and issues: https://github.com/shan-qayyum/runsight

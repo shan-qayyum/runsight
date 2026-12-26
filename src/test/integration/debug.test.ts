@@ -82,8 +82,8 @@ function nodesOfType(s: Snapshot, type: string): ObjNode[] {
 
 suite('Runsight integration', () => {
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension('runsight-local.runsight');
-    assert.ok(ext, 'extension runsight-local.runsight not found');
+    const ext = vscode.extensions.getExtension('shanqayyum.runsight');
+    assert.ok(ext, 'extension shanqayyum.runsight not found');
     api = (await ext.activate()) as RunsightApi;
   });
 

@@ -2,10 +2,17 @@
   "name": "runsight",
   "displayName": "Runsight",
   "description": "See your real program as a picture while you debug: the call stack, objects and arrows beside your code, with each step's changes. Python, JavaScript and TypeScript. One click to start.",
-  "version": "0.6.1",
-  "publisher": "runsight-local",
-  "private": true,
-  "license": "UNLICENSED",
+  "version": "0.6.2",
+  "publisher": "shanqayyum",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shan-qayyum/runsight.git"
+  },
+  "homepage": "https://github.com/shan-qayyum/runsight#readme",
+  "bugs": {
+    "url": "https://github.com/shan-qayyum/runsight/issues"
+  },
   "icon": "media/icon.png",
   "galleryBanner": {
     "color": "#14213d",
@@ -117,7 +124,7 @@
     "test": "vitest run",
     "test:integration": "node esbuild.mjs --tests && vscode-test",
     "check": "npm run typecheck && npm run test && npm run build && node scripts/check-package.mjs",
-    "package": "node scripts/check-package.mjs && vsce package --no-dependencies --skip-license --allow-missing-repository --no-rewrite-relative-links"
+    "package": "node scripts/check-package.mjs && vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

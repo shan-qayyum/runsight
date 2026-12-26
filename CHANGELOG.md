@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2 (2026-12-26)
+
+- First Marketplace release: publisher `shanqayyum`, MIT license, links to the source repository.
+
 ## 0.6.1 (2026-12-25)
 
 Fixes from an independent review of 0.4.0–0.6.0:

@@ -2,7 +2,7 @@
 // Guards against .vscodeignore dropping a bundle (it once dropped dist/webview.js, leaving the panel blank).
 import { execSync } from 'node:child_process';
 
-const REQUIRED = ['package.json', 'dist/extension.js', 'dist/webview.js', 'media/icon.png'];
+const REQUIRED = ['package.json', 'dist/extension.js', 'dist/webview.js', 'media/icon.png', 'LICENSE'];
 // A fixed command string (no user input), run through the shell so npx resolves on Windows.
 const out = execSync('npx vsce ls --no-dependencies', { encoding: 'utf8' });
 const files = new Set(out.split(/\r?\n/).map((l) => l.trim().replace(/\\/g, '/')).filter(Boolean));

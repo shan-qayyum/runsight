@@ -123,7 +123,7 @@ async function profileRequests(label: string, s: Snapshot): Promise<void> {
 
 suite('Runsight stress (real-code shape)', () => {
   suiteSetup(async () => {
-    const ext = vscode.extensions.getExtension('runsight-local.runsight');
+    const ext = vscode.extensions.getExtension('shanqayyum.runsight');
     assert.ok(ext);
     api = (await ext.activate()) as RunsightApi;
   });
